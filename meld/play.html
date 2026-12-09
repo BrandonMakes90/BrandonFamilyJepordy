@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d1550">
+<title>Mind Meld · Phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>
+:root{--bg:#0c0826;--tile:#1d1550;--tile2:#2b1d6b;--gold:#ffcc3d;--mute:#c9c2ff;--pink:#ff3d71}
+body{background:radial-gradient(900px 500px at 50% -10%,#2b1d6b 0%,var(--bg) 62%);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:520px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:12px;min-height:100dvh}
+.head{display:flex;align-items:center;gap:10px}.head .brand{font-size:22px}.head .sp{flex:1}
+.me{text-align:right;line-height:1.1}.me .nm{font:700 15px Oswald,sans-serif;text-transform:uppercase}.me .sc{font:700 24px Oswald,sans-serif;color:var(--gold)}
+.card{background:linear-gradient(180deg,#2b1d6b,#160f3d)}
+label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
+.status{font:700 clamp(22px,6vw,30px)/1.15 Oswald,sans-serif;text-align:center;text-transform:uppercase;text-wrap:balance}
+.sub{color:var(--mute);text-align:center;min-height:1.4em}
+.ends{display:flex;justify-content:space-between;gap:10px;font:700 15px/1.1 Oswald,sans-serif;text-transform:uppercase}
+.ends span{background:#00000040;border-radius:8px;padding:6px 8px;max-width:48%}.ends span:first-child{border-left:4px solid #9ad7ff}.ends span:last-child{border-right:4px solid var(--pink);text-align:right}
+.dial svg{width:100%;height:auto;display:block}
+input[type=range]{width:100%;height:44px;accent-color:var(--pink);min-height:44px;padding:0;border:0;background:transparent}
+#clueIn{width:100%}
+.big{width:100%;min-height:60px;font-size:20px;border-radius:14px}
+.lr{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lr button{min-height:90px;font:700 26px Oswald,sans-serif;background:var(--tile2);color:#fff;border:3px solid #ffffff33;border-radius:16px}
+.lr button.on{background:var(--gold);color:#1a0b14;border-color:var(--gold)}
+.res{font:700 30px Oswald,sans-serif;text-align:center;color:var(--gold)}
+.team{text-align:center;font:700 18px Oswald,sans-serif;text-transform:uppercase}.team.A{color:var(--green)}.team.B{color:var(--red)}
+.foot{margin-top:auto;color:var(--mute);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><div class="brand">MIND MELD</div><div class="sp"></div><div class="me" id="me" hidden><div class="nm" id="myName"></div><div class="sc" id="myScore">0</div></div></div>
+
+  <form class="card" id="joinForm">
+    <h2>Join the game</h2>
+    <p>Enter the room code shown on the TV and your name.</p>
+    <label class="f">Room code<input id="roomIn" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-weight:700"></label>
+    <label class="f">Your name<input id="nameIn" maxlength="18" autocomplete="nickname"></label>
+    <button class="gold big" type="submit">Join</button>
+    <p class="sub" id="joinMsg" style="margin-top:10px"></p>
+  </form>
+
+  <section id="game" hidden style="display:flex;flex-direction:column;gap:12px">
+    <div class="team" id="myTeam"></div>
+    <div class="status" id="status">You're in!</div>
+    <div class="sub" id="sub"></div>
+    <div id="area"></div>
+  </section>
+  <div class="foot">Psychic: give a clue that sits where the target is between the two ends.</div>
+</div>
+
+<script src="dial.js"></script>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, set, push, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+let firebaseConfig = null;
+try { ({ firebaseConfig } = await import('../firebase-config.js')); } catch (e) { firebaseConfig = null; }
+
+const M = window.MELD, TEAM = {A: 'Team Nice', B: 'Team Naughty'}, other = t => t === 'A' ? 'B' : 'A';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db = null, code = '', pid = '', myName = '', st = null, secret = null, unsub = [];
+let viewKey = '', dragging = false, local = 50, lastSend = 0, sendT = 0, myLock = null;
+
+const qs = new URLSearchParams(location.search);
+try { $('#nameIn').value = localStorage.getItem('clueboard-name') || ''; } catch (e) {}
+$('#roomIn').value = (qs.get('room') || '').toUpperCase();
+if (!firebaseConfig) $('#joinMsg').textContent = 'The host hasn\'t finished setting up yet.';
+else db = getDatabase(initializeApp(firebaseConfig));
+
+$('#joinForm').addEventListener('submit', e => { e.preventDefault(); join(); });
+async function join() {
+  if (!db) return;
+  code = $('#roomIn').value.trim().toUpperCase(); myName = $('#nameIn').value.trim().slice(0, 18);
+  if (code.length !== 4 || !myName) { $('#joinMsg').textContent = 'Enter the 4-letter room code and your name.'; return; }
+  try { localStorage.setItem('clueboard-name', myName); pid = localStorage.getItem('meld-pid-' + code) || ''; } catch (e) {}
+  if (!pid) { pid = 'm' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('meld-pid-' + code, pid); } catch (e) {} }
+  try { await set(ref(db, `rooms/${code}/players/${pid}`), {name: myName, joined: serverTimestamp()}); }
+  catch (err) { $('#joinMsg').textContent = 'Couldn\'t join: ' + err.message; return; }
+  history.replaceState(null, '', '?room=' + code);
+  $('#joinForm').hidden = true; $('#game').hidden = false; $('#me').hidden = false; $('#myName').textContent = myName;
+  unsub.forEach(u => u()); unsub = [];
+  unsub.push(onValue(ref(db, `rooms/${code}/state`), s => { st = s.val(); render(); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/secret`), s => { secret = s.val(); render(true); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/scores/${pid}`), s => { if (!st || st.mode !== 'teams') $('#myScore').textContent = s.val() || 0; }));
+  unsub.push(onValue(ref(db, `rooms/${code}/players/${pid}`), s => { if (!s.exists()) { $('#game').hidden = true; $('#joinForm').hidden = false; $('#joinMsg').textContent = 'You were removed from the room. Join again to rejoin.'; } }));
+}
+const send = (type, data = {}) => push(ref(db, `rooms/${code}/events`), {pid, type, t: serverTimestamp(), ...data}).catch(() => {});
+const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const myTeam = () => st && st.teams ? ((st.teams.A || []).includes(pid) ? 'A' : (st.teams.B || []).includes(pid) ? 'B' : null) : null;
+const nm = p => (st && st.names && st.names[p]) || 'Someone';
+const ends = () => st.card ? `<div class="ends"><span>${esc(st.card[0])}</span><span>${esc(st.card[1])}</span></div>` : '';
+const myTarget = () => secret && secret.pid === pid ? secret.target : null;
+
+function S(a, b) { $('#status').textContent = a; $('#sub').textContent = b || ''; }
+function render(force) {
+  const A = $('#area');
+  if (!st) { S('Waiting for the host…', 'Room ' + code); A.innerHTML = ''; return; }
+  const t = myTeam(), teams = st.mode === 'teams';
+  $('#myTeam').textContent = teams && t ? `You're on ${TEAM[t]}` : ''; $('#myTeam').className = 'team ' + (t || '');
+  if (teams && st.teamScore && t) $('#myScore').textContent = st.teamScore[t];
+  const ph = st.phase, isPsy = st.psychic === pid;
+  const role = ph === 'guess' ? (isPsy ? 'psy' : teams ? (t === st.turn ? 'dial' : 'wait') : 'dial') : ph === 'counter' ? (teams && t === other(st.turn) ? 'call' : 'wait') : '';
+  const key = [ph, st.psychic, st.card && st.card.join('|'), role].join('/');
+  const fresh = key !== viewKey || force; viewKey = key;
+  if (ph !== 'guess') myLock = null;
+
+  if (ph === 'lobby') { S('You\'re in!', 'Waiting for the host to start.'); A.innerHTML = ''; }
+  else if (ph === 'psychic') {
+    if (isPsy) {
+      const tg = myTarget();
+      S('You\'re the psychic!', 'Only you can see the target. Give a clue that lands right there.');
+      if (fresh || !$('#clueIn')) A.innerHTML = `${ends()}<div class="dial">${M.svg({target: tg})}</div><input id="clueIn" maxlength="60" placeholder="Your clue (a word, a person, a thing…)" enterkeyhint="send"><button class="gold big" type="button" data-act="clue">Show clue on TV</button><button class="ghost big" type="button" data-act="aloud">I'll say it out loud</button>`;
+      else { const d = A.querySelector('.dial'); if (d) d.innerHTML = M.svg({target: tg}); }
+    } else { S(`${nm(st.psychic)} is the psychic`, teams ? (t === st.turn ? 'Your team guesses next. Get ready to argue.' : 'The other team is up. You\'ll call left or right.') : 'Wait for the clue, then set your own dial.'); A.innerHTML = `${ends()}<div class="dial">${M.svg({})}</div>`; }
+  }
+  else if (ph === 'guess') {
+    const clue = st.clue || '(said out loud)';
+    if (role === 'psy') { S('Poker face!', `Your clue: ${clue}`); A.innerHTML = `${ends()}<div class="dial">${M.svg({target: myTarget(), needle: teams ? st.dial : null})}</div>`; }
+    else if (role === 'wait') { S(`${TEAM[st.turn]} is guessing`, `Clue: ${clue}. Get ready to call left or right.`); A.innerHTML = `${ends()}<div class="dial">${M.svg({needle: st.dial})}</div>`; }
+    else {
+      if (fresh) local = teams ? st.dial : 50;
+      if (!teams && myLock != null && !fresh) { /* keep */ }
+      S(teams ? 'Turn the dial together' : 'Set your dial', `Clue: ${clue}`);
+      if (fresh || !$('#rng')) {
+        A.innerHTML = `${ends()}<div class="dial" id="pdial">${M.svg({needle: local})}</div><input type="range" id="rng" min="0" max="100" step="0.5" value="${local}" aria-label="Dial"><button class="gold big" type="button" data-act="lock">${teams ? 'Lock in our guess' : 'Lock in my guess'}</button><div class="sub" id="lockNote"></div>`;
+        const r = $('#rng');
+        r.addEventListener('pointerdown', () => { dragging = true; }); r.addEventListener('pointerup', () => { dragging = false; }); r.addEventListener('pointercancel', () => { dragging = false; });
+        r.addEventListener('input', () => { local = +r.value; $('#pdial').innerHTML = M.svg({needle: local}); if (teams) throttleSend(); });
+        r.addEventListener('change', () => { dragging = false; if (teams) send('dial', {v: local}); });
+      } else if (teams && !dragging && Math.abs(st.dial - local) > .4) { local = st.dial; $('#rng').value = local; $('#pdial').innerHTML = M.svg({needle: local}); }
+      if (!teams && myLock != null) $('#lockNote').textContent = `Locked at ${Math.round(myLock)}. Move and lock again to change it.`;
+    }
+  }
+  else if (ph === 'counter') {
+    if (role === 'call') {
+      S('Left or right?', `Is the target left or right of ${TEAM[st.turn]}'s dial? Clue: ${st.clue || '(said out loud)'}`);
+      A.innerHTML = `${ends()}<div class="dial">${M.svg({needle: st.dial})}</div><div class="lr"><button type="button" data-side="L" class="${st.counter === 'L' ? 'on' : ''}">◀ Left</button><button type="button" data-side="R" class="${st.counter === 'R' ? 'on' : ''}">Right ▶</button></div><button class="gold big" type="button" data-act="sideLock" ${st.counter ? '' : 'disabled'}>Lock it in</button>`;
+    } else { S(`${TEAM[other(st.turn)]} is calling left or right`, isPsy ? 'Still a poker face!' : 'Dial locked. Fingers crossed.'); A.innerHTML = `${ends()}<div class="dial">${M.svg({needle: st.dial, target: isPsy ? myTarget() : null})}</div>`; }
+  }
+  else if ((ph === 'reveal' || ph === 'over') && st.result) {
+    const R = st.result;
+    if (teams) {
+      const mine = t === R.team ? R.pts : (R.counterOk ? 1 : 0);
+      S(R.pts === 4 ? 'Bullseye!' : R.pts ? `${TEAM[R.team]} +${R.pts}` : 'Missed!', R.counter ? (R.counterOk ? `${TEAM[other(R.team)]} called it: +1` : `${TEAM[other(R.team)]} called it wrong`) : '');
+      A.innerHTML = `${ends()}<div class="dial">${M.svg({target: R.target, needle: R.dial})}</div><div class="res">${mine ? '+' + mine + ' for your team' : ''}</div>`;
+    } else {
+      const p = (R.pts || {})[pid] || 0, needles = Object.entries(R.guesses || {}).map(([q, v]) => ({v, label: q === pid ? 'You' : '', color: q === pid ? '#ffcc3d' : '#9ad7ff'}));
+      S(p === 4 ? 'Bullseye!' : p ? `+${p} points` : 'Missed!', isPsy ? 'You score what your best guesser scored.' : '');
+      A.innerHTML = `${ends()}<div class="dial">${M.svg({target: R.target, needles})}</div>`;
+    }
+    if (ph === 'over') { const a = st.teamScore || {}; $('#sub').textContent = teams ? `Final: Nice ${a.A || 0}, Naughty ${a.B || 0}` : 'Game over'; }
+  }
+}
+function throttleSend() { const now = Date.now(); clearTimeout(sendT); if (now - lastSend > 110) { lastSend = now; send('dial', {v: local}); } else sendT = setTimeout(() => { lastSend = Date.now(); send('dial', {v: local}); }, 110); }
+
+$('#area').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !st) return;
+  if (b.dataset.act === 'clue') { const v = ($('#clueIn').value || '').trim(); if (!v) { $('#clueIn').focus(); return; } send('clue', {text: v}); vibrate(40); }
+  else if (b.dataset.act === 'aloud') { send('clue', {text: ''}); vibrate(40); }
+  else if (b.dataset.act === 'lock') { myLock = local; send('lock', {v: local}); vibrate(60); if (st.mode !== 'teams') render(); }
+  else if (b.dataset.side) { send('side', {side: b.dataset.side}); vibrate(30); }
+  else if (b.dataset.act === 'sideLock') { send('sideLock'); vibrate(60); }
+});
+$('#area').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'clueIn') { e.preventDefault(); $('[data-act="clue"]').click(); } });
+try { const r = $('#roomIn').value; if (db && r && $('#nameIn').value && localStorage.getItem('meld-pid-' + r)) join(); else if (r) $('#nameIn').focus(); } catch (e) {}
+</script>
+</body>
+</html>
