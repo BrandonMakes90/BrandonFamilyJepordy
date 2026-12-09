@@ -33,6 +33,12 @@ label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
 .res{font:700 28px Oswald,sans-serif;text-align:center}.res.y{color:var(--green)}.res.n{color:var(--red)}
 .bar{height:8px;background:#00042e;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ff9a3d)}
 .foot{margin-top:auto;color:var(--mute);font-size:13px;text-align:center}
+.tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.tools button{min-height:40px;font-size:14px;padding:6px 12px}
+.panel h3{font:700 22px Oswald,sans-serif;color:var(--gold);margin:0 0 6px;text-transform:uppercase}
+.ctlgrid{display:grid;gap:8px}.ctlgrid button{min-height:52px;font-size:17px}
+.meter{height:12px;background:#00052e;border-radius:6px;overflow:hidden;margin:10px 0}.meter i{display:block;height:100%;width:0;background:var(--green);transition:width .08s}
+#micLog{padding-left:0;list-style:none;margin:10px 0}#micLog li{margin:4px 0;font-weight:600}#micLog li.y{color:var(--green)}#micLog li.n{color:var(--red)}
+.tips div{background:#00052e;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:14px}
 .lb{display:grid;gap:6px}.lb div{display:flex;justify-content:space-between;background:#00052e;border-radius:10px;padding:8px 12px;font-weight:700}
 </style>
 </head>
@@ -57,7 +63,28 @@ label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
     <div id="area"></div>
   </section>
 
-  <div class="foot" id="foot">Tip: allow the microphone when asked so you can answer by voice.</div>
+  <div class="tools" id="tools">
+    <button class="ghost" type="button" data-tool="ctl" id="ctlToggle" hidden>TV controls</button>
+    <button class="ghost" type="button" data-tool="mic">Test microphone</button>
+    <button class="ghost" type="button" data-tool="narr" id="narrToggle" hidden>Narrator: off</button>
+  </div>
+  <div class="card panel" id="ctlPanel" hidden>
+    <h3>TV controls</h3>
+    <p class="sub" style="text-align:left">Run the TV from here instead of the remote. Anyone can use these.</p>
+    <div id="ctlBtns" class="ctlgrid"></div>
+  </div>
+  <div class="card panel" id="micPanel" hidden>
+    <h3>Microphone test</h3>
+    <p class="sub" style="text-align:left">Step 1 checks this page can use your mic. Step 2 checks voice-to-text, which the game uses for answers.</p>
+    <button class="gold big" type="button" data-mic="1">1. Check microphone</button>
+    <div class="meter"><i id="lvl"></i></div>
+    <button class="gold big" type="button" data-mic="2">2. Test voice-to-text</button>
+    <div class="heard" id="micHeard"></div>
+    <ul id="micLog"></ul>
+    <div id="micTips" class="tips"></div>
+  </div>
+
+  <div class="foot" id="foot">Tip: allow the microphone when asked so you can answer by voice. If the TV can't talk, turn on Narrator on one phone.</div>
 </div>
 
 <script type="module">
@@ -92,6 +119,7 @@ async function join(auto) {
   catch (err) { $('#joinMsg').textContent = 'Couldn\'t join: ' + err.message; return; }
   history.replaceState(null, '', '?room=' + code);
   $('#joinForm').hidden = true; $('#game').hidden = false; $('#me').hidden = false; $('#myName').textContent = myName;
+  $('#ctlToggle').hidden = false; $('#narrToggle').hidden = false; setNarrLabel();
   listen();
 }
 function primeMic() { // ask for mic permission early, from the Join tap
@@ -180,9 +208,9 @@ function render() {
   }
   else if (ph === 'result' && st.verdict) {
     const v = st.verdict; S(v.pid === me ? (v.ok ? 'Correct!' : 'Not quite') : nm(v.pid) + (v.ok ? ' got it' : ' missed'), v.said ? '“' + v.said + '”' : '');
-    A.innerHTML = `<div class="res ${v.ok ? 'y' : 'n'}">${v.ok ? '✓' : '✗'}</div>`; if (v.pid === me) vibrate(v.ok ? [40, 60, 40] : 200);
+    A.innerHTML = `<div class="res ${v.ok ? 'y' : 'n'}">${v.ok ? '✓' : '✗'}</div><button class="ghost big" type="button" data-ctl="board">Back to board</button>`; if (v.pid === me) vibrate(v.ok ? [40, 60, 40] : 200);
   }
-  else if (ph === 'reveal') { S('The answer', st.answer || ''); A.innerHTML = ''; }
+  else if (ph === 'reveal') { S('The answer', st.answer || ''); A.innerHTML = '<button class="ghost big" type="button" data-ctl="board">Back to board</button>'; }
   else if (ph === 'fwager') {
     const max = st.fin && st.fin.max ? st.fin.max[me] || 0 : 0;
     if ((st.fin.wagered || []).includes(me)) { S('Wager locked', 'Final category: ' + st.fin.cat); A.innerHTML = ''; }
@@ -199,7 +227,91 @@ function render() {
     onValue(ref(db, `rooms/${code}/scores`), s => { const v = s.val() || {}; const lb = $('#lb'); if (lb) lb.innerHTML = Object.keys(st.names || {}).sort((a, b) => (v[b] || 0) - (v[a] || 0)).map((p, i) => `<div><span>${i + 1}. ${esc(nm(p))}${p === me ? ' (you)' : ''}</span><span>${money(v[p] || 0)}</span></div>`).join(''); }, {onlyOnce: true});
   }
   if (['fwager','fread'].includes(ph) === false && ph !== 'fanswer') sent.final = false;
+  narrate(); renderCtl();
 }
+
+function setNarrLabel() { const b = $('#narrToggle'); b.textContent = 'Narrator: ' + (narrOn ? 'ON' : 'off'); b.className = narrOn ? 'gold' : 'ghost'; }
+
+// ---------- TV controls ----------
+const CTL = {
+  lobby: [['startGame', 'Start game']], pre: [['startRound', 'Start round'], ['shuffleCats', 'Shuffle categories']],
+  reading: [['skipread', 'Skip reading'], ['reveal', 'Nobody knows: show the answer']], buzz: [['reveal', 'Nobody knows: show the answer']],
+  result: [['board', 'Back to board'], ['overrule', 'Overrule the ruling']], reveal: [['board', 'Back to board']],
+  fwager: [['fshow', 'Show the final clue']], fread: [['skipread', 'Skip reading']], fanswer: [['freveal', 'Reveal final answers']],
+  freveal: [['fdone', 'Show final scores']], over: [['again', 'Play again'], ['lobby', 'Back to lobby']]
+};
+function renderCtl() {
+  if (!st || $('#ctlPanel').hidden) return;
+  const list = (st.scoresOpen ? [['closeScores', 'Close the scores panel']] : []).concat(CTL[st.phase] || []);
+  $('#ctlBtns').innerHTML = list.length ? list.map(([a, l], i) => `<button class="${i ? 'ghost' : 'gold'}" type="button" data-ctl="${a}">${l}</button>`).join('') : '<p class="sub">Nothing to control right now. The game moves on by itself.</p>';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-ctl]'); if (!b || !db || !code) return; send('ctl', {a: b.dataset.ctl}); vibrate(30); });
+
+// ---------- narrator: read clues aloud on this phone when the TV can't ----------
+let narrOn = false, lastSpoken = null; try { narrOn = localStorage.getItem('clueboard-narrator') === '1'; } catch (e) {}
+function speakText(t, id) {
+  const done = () => { if (id) send('readDone', {id}); };
+  if (!('speechSynthesis' in window)) { done(); return; }
+  try { const u = new SpeechSynthesisUtterance(t); u.rate = 1.05; u.onend = done; u.onerror = done; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { done(); }
+}
+function narrate() {
+  if (!st) return; const id = st.speak ? st.speak.id : 0;
+  if (lastSpoken === null) { lastSpoken = id; return; } // don't read a clue from before we joined
+  if (narrOn && st.speak && id !== lastSpoken) { lastSpoken = id; speakText(st.speak.text, id); } else lastSpoken = id;
+}
+function setNarr(on) {
+  narrOn = on; try { localStorage.setItem('clueboard-narrator', on ? '1' : '0'); } catch (e) {}
+  const b = $('#narrToggle'); b.textContent = 'Narrator: ' + (on ? 'ON' : 'off'); b.className = on ? 'gold' : 'ghost';
+  if (on) { if (!('speechSynthesis' in window)) { $('#foot').textContent = 'This phone can\'t speak either. Try another phone.'; narrOn = false; return; } speakText('Narration is on. Turn up the volume.'); }
+}
+
+// ---------- microphone test ----------
+const UA = navigator.userAgent;
+function micLog(ok, msg) { const li = document.createElement('li'); li.className = ok ? 'y' : 'n'; li.textContent = (ok ? '✓ ' : '✗ ') + msg; $('#micLog').appendChild(li); }
+function showTips() {
+  const t = [];
+  if (/SamsungBrowser/.test(UA)) t.push('You\'re using Samsung Internet, which doesn\'t do voice-to-text well. Open this page in Chrome instead.');
+  if (/FBAN|FBAV|Instagram|Line\/|; wv\)/.test(UA)) t.push('This looks like an app\'s built-in browser. Open the link in Chrome or Safari instead.');
+  if (/iPhone|iPad|iPod/.test(UA)) t.push('iPhone: Settings → Apps → Safari → Microphone → Allow. Voice-to-text also needs Siri or Dictation turned on (Settings → General → Keyboard → Enable Dictation).');
+  else t.push('Android Chrome: tap the icon to the left of the web address → Permissions → Microphone → Allow, then reload this page.');
+  t.push('You can always type your answers instead.');
+  $('#micTips').innerHTML = t.map(x => '<div>' + esc(x) + '</div>').join('');
+}
+async function micStep1() {
+  $('#micLog').innerHTML = ''; $('#micTips').innerHTML = '';
+  if (!window.isSecureContext) micLog(false, 'This page isn\'t secure (it needs https).');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micLog(false, 'This browser can\'t use the microphone.'); showTips(); return; }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: true}); micLog(true, 'Microphone allowed. Talk now: the green bar should move.');
+    const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(s).connect(an);
+    const buf = new Uint8Array(an.fftSize); let peak = 0; const end = Date.now() + 5000;
+    const tick = () => { an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); peak = Math.max(peak, m); $('#lvl').style.width = Math.min(100, m / 50 * 100) + '%';
+      if (Date.now() < end) requestAnimationFrame(tick); else { s.getTracks().forEach(t => t.stop()); try { ac.close(); } catch (e) {} $('#lvl').style.width = '0'; micLog(peak > 6, peak > 6 ? 'Sound detected. Your mic works! Now try step 2.' : 'No sound picked up. Check the mic isn\'t muted or covered.'); } };
+    tick();
+  } catch (e) {
+    micLog(false, e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Microphone permission is blocked for this site.' : e.name === 'NotFoundError' ? 'No microphone found.' : 'Microphone error: ' + e.name);
+    showTips();
+  }
+}
+function micStep2() {
+  if (!SR) { micLog(false, 'This browser doesn\'t support voice-to-text.'); showTips(); return; }
+  stopRec(true); let heard = '';
+  try {
+    const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = false;
+    r.onresult = ev => { heard = Array.from(ev.results).map(x => x[0].transcript).join(' '); $('#micHeard').textContent = '“' + heard + '”'; };
+    r.onerror = ev => { const m = {'not-allowed': 'Voice-to-text permission is blocked.', 'service-not-allowed': 'Voice-to-text is turned off on this phone.', 'no-speech': 'Didn\'t hear any speech. Try again and talk right away.', 'audio-capture': 'Voice-to-text couldn\'t get the microphone.', 'network': 'Voice-to-text needs an internet connection.', 'aborted': 'Stopped early.'}; micLog(false, m[ev.error] || ('Voice-to-text error: ' + ev.error)); if (ev.error !== 'no-speech' && ev.error !== 'aborted') showTips(); };
+    r.onend = () => { if (heard) micLog(true, 'Voice-to-text works! It heard: ' + heard); $('#micHeard').textContent = ''; };
+    $('#micHeard').textContent = 'Listening… say "Hello Texas"'; r.start(); setTimeout(() => { try { r.stop(); } catch (e) {} }, 6000);
+  } catch (e) { micLog(false, 'Couldn\'t start voice-to-text: ' + e.message); showTips(); }
+}
+$('#tools').addEventListener('click', e => {
+  const b = e.target.closest('[data-tool]'); if (!b) return; const t = b.dataset.tool;
+  if (t === 'narr') { setNarr(!narrOn); return; }
+  const panel = t === 'ctl' ? $('#ctlPanel') : $('#micPanel'); panel.hidden = !panel.hidden;
+  if (t === 'ctl') renderCtl();
+  if (!panel.hidden) panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+});
+$('#micPanel').addEventListener('click', e => { const b = e.target.closest('[data-mic]'); if (!b) return; if (b.dataset.mic === '1') micStep1(); else micStep2(); });
 
 // ---------- input ----------
 document.addEventListener('pointerdown', e => {

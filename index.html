@@ -112,7 +112,11 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
         </label>
       </div>
       <div class="row">
-        <label class="chk"><input type="checkbox" id="optRead" checked> Read clues aloud</label>
+        <label>Read clues aloud
+          <select id="narr"><option value="tv">On the TV</option><option value="phone">On a phone</option><option value="off">Off</option></select>
+        </label>
+        <button class="ghost" id="testVoice" type="button">Test TV voice</button>
+        <span id="voiceMsg" style="color:var(--mute);font-size:14px"></span>
         <label class="chk"><input type="checkbox" id="optAdult"> Include 18+ categories</label>
       </div>
       <div class="row">

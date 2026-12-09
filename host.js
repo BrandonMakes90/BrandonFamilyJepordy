@@ -61,15 +61,24 @@ function snd(kind) { try { ac = ac || new (window.AudioContext || window.webkitA
   const seq = {buzz:[[523,.18,'square']],right:[[660,.12,'triangle'],[880,.22,'triangle']],wrong:[[160,.45,'sawtooth']],time:[[440,.12,'sine'],[440,.12,'sine'],[440,.12,'sine']],dd:[[523,.1,'triangle'],[659,.1,'triangle'],[784,.1,'triangle'],[1047,.3,'triangle']],join:[[784,.08,'triangle'],[1047,.12,'triangle']]}[kind] || [];
   let at = t; for (const [f, d, w] of seq) { const o = ac.createOscillator(), g = ac.createGain(); o.type = w; o.frequency.value = f; g.gain.setValueAtTime(.18, at); g.gain.exponentialRampToValueAtTime(.001, at + d); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + d + .02); at += d + .04; } } catch (e) {} }
 function hush() { try { speechSynthesis.cancel(); } catch (e) {} }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let speakId = 0, speakDone = null;
+// Narration: on the TV (Web Speech), on a narrator phone, or off. The returned promise resolves when reading is done.
 function say(text) {
-  if (!S.read || !('speechSynthesis' in window)) return new Promise(r => setTimeout(r, 900));
-  const cap = new Promise(r => setTimeout(r, Math.max(4000, text.length * 95)));
+  if (S.narr === 'off') return wait(900);
+  const est = Math.max(3500, text.length * 80) + 1200;
+  if (S.narr === 'phone') {
+    speakId++; S.speak = {id: speakId, text}; pub();
+    return new Promise(r => { const done = () => { if (speakDone && speakDone.id === speakId) speakDone = null; r(); }; speakDone = {id: speakId, r: done}; setTimeout(done, est + 3000); });
+  }
+  if (!('speechSynthesis' in window)) return wait(est);
+  const cap = new Promise(r => setTimeout(r, est));
   const p = new Promise(r => { try { const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.onend = r; u.onerror = r; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { r(); } });
   return Promise.race([p, cap]);
 }
 
 // ---------- state ----------
-const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0, log:[], logId:0, diff:'medium', adult:false};
+const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0, log:[], logId:0, diff:'medium', adult:false, narr:'tv', speak:null};
 let db = null, code = null, R = null, unsub = [];
 
 // ---------- Firebase room ----------
@@ -107,7 +116,7 @@ function pub() {
   const showClue = ['reading','buzz','answer','judging','result','reveal','wager'].includes(S.phase) && S.cur && S.board[S.cur[0]];
   const k = S.cur && S.board[S.cur[0]] ? curClue() : null;
   const st = {
-    seq: ++S.seq, phase: S.phase, round: S.round, control: S.control || null, answerer: S.ans || null,
+    seq: ++S.seq, phase: S.phase, round: S.round, speak: S.narr === 'phone' ? S.speak : null, scoresOpen: !$('#scorePanel').hidden, control: S.control || null, answerer: S.ans || null,
     canBuzz: S.phase === 'buzz', tried: [...S.tried], msg: S.msg || '', timerMs: S.timerMs || 0,
     names: Object.fromEntries(S.order.map(p => [p, name(p)])),
     clue: showClue && S.phase !== 'wager' ? k.q : null, cat: showClue ? S.board[S.cur[0]].name : null,
@@ -203,8 +212,8 @@ function startRound() { $('#pre').hidden = true; buildRound(S.round); S.phase = 
 
 // ---------- game flow ----------
 function startGame() {
-  S.rounds = +$('#len').value; S.read = $('#optRead').checked; S.diff = $('#diff').value; S.adult = $('#optAdult').checked;
-  try { localStorage.setItem('clueboard-settings', JSON.stringify({len: S.rounds, read: S.read, diff: S.diff, adult: S.adult})); } catch (e) {}
+  S.rounds = +$('#len').value; S.narr = $('#narr').value; S.read = S.narr !== 'off'; S.diff = $('#diff').value; S.adult = $('#optAdult').checked;
+  try { localStorage.setItem('clueboard-settings', JSON.stringify({len: S.rounds, narr: S.narr, diff: S.diff, adult: S.adult})); } catch (e) {}
   for (const p of S.order) S.scores[p] = 0; S.round = 1; S.gameUsed = new Set(); S.control = S.order[Math.floor(Math.random() * S.order.length)];
   $('#lobby').hidden = true; showPre();
 }
@@ -267,9 +276,9 @@ function renderScores() {
   $('#srows').innerHTML = S.order.length ? S.order.map(p => { const sc = S.scores[p] || 0; return `<div class="srow"><div class="n">${esc(name(p))}</div><div class="s${sc < 0 ? ' neg' : ''}">${money(sc)}</div><button class="no" type="button" data-adj="-1" data-p="${esc(p)}" aria-label="Subtract from ${esc(name(p))}">−</button><button class="ok" type="button" data-adj="1" data-p="${esc(p)}" aria-label="Add to ${esc(name(p))}">+</button></div>`; }).join('') : '<p>No players yet.</p>';
   $('#slog').innerHTML = S.log.length ? S.log.map(e => `<div class="lrow"><div class="t"><small>${esc(e.label)}</small><br><b>${esc(name(e.p))}</b> ${e.manual ? '' : (e.said ? '“' + esc(e.said) + '”' : '<i>no answer</i>') + ' '}→ <span class="v ${e.d >= 0 ? 'y' : 'n'}">${e.manual ? '' : (e.ok ? 'Correct ' : 'Incorrect ')}(${e.d > 0 ? '+' : ''}${money(e.d)})</span>${e.ans ? `<br><small>Answer: ${esc(e.ans)}</small>` : ''}</div>${e.manual ? '' : `<button class="ghost" type="button" data-flip="${e.id}">Flip</button>`}</div>`).join('') : '<p>No answers yet.</p>';
 }
-function openScores() { clearTimeout(S.auto); renderScores(); $('#scorePanel').hidden = false; }
+function openScores() { clearTimeout(S.auto); renderScores(); $('#scorePanel').hidden = false; pub(); }
 function closeScores() {
-  $('#scorePanel').hidden = true;
+  $('#scorePanel').hidden = true; pub();
   if (S.phase === 'result') S.auto = setTimeout(cont, 2500); else if (S.phase === 'reveal') S.auto = setTimeout(backToBoard, 2500);
 }
 function cont() {
@@ -335,6 +344,8 @@ function gameOver() {
 function handle(e) {
   const p = e.pid; if (!p || !S.players[p]) return;
   switch (e.type) {
+    case 'readDone': if (speakDone && e.id === speakDone.id) speakDone.r(); break;
+    case 'ctl': phoneCtl(String(e.a || '')); break;
     case 'buzz': buzz(p); break;
     case 'answer': {
       const text = String(e.text || '').slice(0, 200);
@@ -356,6 +367,25 @@ function handle(e) {
     }
   }
 }
+// TV controls sent from any phone, so nobody needs the TV remote
+function phoneCtl(a) {
+  const ph = S.phase;
+  if (a === 'closeScores') { if (!$('#scorePanel').hidden) closeScores(); return; }
+  if (a === 'startGame' && ph === 'lobby' && S.order.length) { snd('join'); startGame(); }
+  else if (a === 'startRound' && ph === 'pre') startRound();
+  else if (a === 'shuffleCats' && ph === 'pre') $('#preShuf').click();
+  else if (a === 'skipread' && ph === 'reading') openBuzz();
+  else if (a === 'skipread' && ph === 'fread') fanswer();
+  else if (a === 'reveal' && (ph === 'buzz' || ph === 'reading')) reveal();
+  else if (a === 'board' && ph === 'result') cont();
+  else if (a === 'board' && ph === 'reveal') backToBoard();
+  else if (a === 'overrule' && ph === 'result') overrule();
+  else if (a === 'fshow' && ph === 'fwager') fshow();
+  else if (a === 'freveal' && ph === 'fanswer') finalReveal();
+  else if (a === 'fdone' && ph === 'freveal') act('fdone');
+  else if (a === 'again' && ph === 'over') act('again');
+  else if (a === 'lobby' && ph === 'over') act('lobby');
+}
 function flashPick(ci, ri) {
   const b = document.querySelector(`.tile[data-ci="${ci}"][data-ri="${ri}"]`); if (b) b.classList.add('sel');
   S.msg = `${name(S.control)}: ${S.board[ci].name} for $${S.board[ci].clues[ri].val}`; $('#msg').textContent = S.msg;
@@ -373,6 +403,18 @@ $('#preGo').addEventListener('click', startRound);
 $('#startBtn').addEventListener('click', () => { snd('join'); startGame(); });
 $('#resumeBtn').addEventListener('click', () => { $('#lobby').hidden = true; });
 $('#scoresBtn').addEventListener('click', openScores);
+$('#testVoice').addEventListener('click', () => {
+  const m = $('#voiceMsg');
+  if (!('speechSynthesis' in window)) { m.textContent = 'This TV browser can\'t speak. Choose "On a phone".'; return; }
+  try {
+    let started = false; const u = new SpeechSynthesisUtterance('Testing, one, two, three. Welcome to Clue Board.');
+    u.onstart = () => { started = true; m.textContent = 'Speaking…'; };
+    u.onend = () => { m.textContent = 'Did you hear it? If not, choose "On a phone".'; };
+    u.onerror = () => { m.textContent = 'The voice failed on this TV. Choose "On a phone".'; };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    setTimeout(() => { if (!started) m.textContent = 'No voice on this TV. Choose "On a phone".'; }, 3000);
+  } catch (e) { m.textContent = 'The voice failed on this TV. Choose "On a phone".'; }
+});
 $('#scoresDone').addEventListener('click', closeScores);
 $('#srows').addEventListener('click', e => { const b = e.target.closest('[data-adj]'); if (b) adjust(b.dataset.p, +b.dataset.adj); });
 $('#slog').addEventListener('click', e => { const b = e.target.closest('[data-flip]'); if (b) flip(S.log.find(x => x.id === +b.dataset.flip)); });
@@ -402,7 +444,7 @@ function act(a, p) {
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.matches('input,select,textarea')) { if (S.phase === 'result') cont(); else if (S.phase === 'reveal') backToBoard(); } });
 
 // ---------- start ----------
-try { const st = JSON.parse(localStorage.getItem('clueboard-settings') || 'null'); if (st) { $('#len').value = String(st.len || 3); $('#optRead').checked = st.read !== false; $('#diff').value = st.diff || 'medium'; $('#optAdult').checked = !!st.adult; } } catch (e) {}
+try { const st = JSON.parse(localStorage.getItem('clueboard-settings') || 'null'); if (st) { $('#len').value = String(st.len || 3); $('#narr').value = st.narr || (st.read === false ? 'off' : 'tv'); $('#diff').value = st.diff || 'medium'; $('#optAdult').checked = !!st.adult; } } catch (e) {}
 renderBoard(); renderPods();
 if (!firebaseConfig) { $('#lobby').hidden = true; $('#nocfg').hidden = false; }
 else {

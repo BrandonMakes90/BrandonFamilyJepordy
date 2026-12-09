@@ -17,6 +17,14 @@ A Jeopardy-style game for game night. The board runs on a TV or laptop. Everyone
 
 Voice answers work in Chrome on Android and in Safari on iPhone (Siri / dictation must be on). Any phone can type answers instead.
 
+## Phone tools (Clue Board)
+
+Under the game on every phone there are three buttons:
+
+- **TV controls:** run the TV from any phone, with buttons like Start game, Start round, Skip reading, Nobody knows, Back to board, Overrule, and the final-round steps. Handy when the TV only has a remote.
+- **Test microphone:** step 1 checks the page can use the mic, with a live level bar. Step 2 checks voice-to-text, and it explains what to fix if something fails. It's also on the join screen.
+- **Narrator:** if the TV browser can't talk, which is the case on Samsung TVs, set **Read clues aloud → On a phone** in the TV lobby. Then turn Narrator on for one phone, ideally one connected to a speaker. That phone reads every clue, and the buzzers open when it finishes. Keep that phone's screen on.
+
 ## Who Said It?
 
 A second party game lives at `/who/` (jep.brandonwait.com/who). Everyone answers the same prompt anonymously on their phone, then the TV shows each answer and everyone votes on who wrote it.
