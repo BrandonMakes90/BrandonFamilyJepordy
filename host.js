@@ -1,7 +1,8 @@
 // Clue Board host screen: runs the game on the big screen; phones connect through Firebase.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getDatabase, ref, set, update, remove, get, onValue, onChildAdded, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
-import { firebaseConfig } from './firebase-config.js';
+let firebaseConfig = null;
+try { ({ firebaseConfig } = await import('./firebase-config.js')); } catch (e) { firebaseConfig = null; }
 
 const CATS = window.CATS, FINALS = window.FINALS;
 const $ = s => document.querySelector(s);

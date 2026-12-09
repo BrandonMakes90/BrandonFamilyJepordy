@@ -63,7 +63,8 @@ label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getDatabase, ref, set, push, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
-import { firebaseConfig } from './firebase-config.js';
+let firebaseConfig = null;
+try { ({ firebaseConfig } = await import('./firebase-config.js')); } catch (e) { firebaseConfig = null; }
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

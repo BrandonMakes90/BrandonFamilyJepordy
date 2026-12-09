@@ -33,7 +33,7 @@ Voice answers work in Chrome on Android and in Safari on iPhone (Siri / dictatio
 1. In the [Firebase console](https://console.firebase.google.com/), open the project and go to **Build → Realtime Database → Create Database**. Choose a location and start in **locked mode**.
 2. On the database's **Rules** tab, paste the contents of `database.rules.json` and click **Publish**.
 3. Go to **Project settings** (gear icon) → **Your apps** → the **</>** (Web) button. Register an app (no hosting needed) and copy the `firebaseConfig` object.
-4. Paste it into `firebase-config.js` so it reads `export const firebaseConfig = { apiKey: "…", … };` and commit.
+4. Choose **Config**, copy the snippet (it starts with `const firebaseConfig = {`), paste it on the blank line in `firebase-config.js`, and commit.
 
 The Firebase config isn't a secret; access is controlled by the rules. The rules only open the `rooms` area that the game uses.
 
