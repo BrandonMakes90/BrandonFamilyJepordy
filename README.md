@@ -9,7 +9,7 @@ A Jeopardy-style game for game night. The board runs on a TV or laptop. Everyone
 
 1. Open the host screen on the TV or laptop. It shows a QR code and a 4-letter room code.
 2. Players scan the code, type their name, and tap **Join**. Allow the microphone when asked.
-3. On the TV, pick the game length and click **Start game**. Swap any categories you don't like, then click **Start round**.
+3. On the TV, pick the game length, difficulty (Easy, Medium or Hard) and whether to include 18+ categories, then click **Start game**. Swap any categories you don't like, then click **Start round**.
 4. The player in control picks a clue on their phone, either by tapping it or by saying something like "Hockey for 400".
 5. After the clue is read, everyone races to hit **BUZZ**. The winner says their answer right away, and the game judges it automatically.
 6. If the auto-judge gets one wrong, click **Overrule** on the TV within a few seconds.
@@ -17,13 +17,19 @@ A Jeopardy-style game for game night. The board runs on a TV or laptop. Everyone
 
 Voice answers work in Chrome on Android and in Safari on iPhone (Siri / dictation must be on). Any phone can type answers instead.
 
+## Difficulty and repeats
+
+Every category has clues at five levels, from easiest to hardest. **Medium** puts one of each level on the board, from $200 to $1000. **Easy** fills the board with the easier levels and **Hard** with the harder ones; the dollar values stay the same.
+
+The TV remembers about the last 2,500 clues it has shown and avoids repeating them, as well as categories used in recent games. It stores this in the TV browser, so it carries over between games on the same TV.
+
 ## Files
 
 | File | What it is |
 |---|---|
 | `index.html`, `host.js` | The big-screen host |
 | `play.html` | The phone controller |
-| `questions.js` | The question library: 68 categories, 880 clues, 30 final clues |
+| `questions.js`, `questions-more.js` | The question library: 148 categories (9 of them 18+), 2,620 clues, 50 final clues |
 | `style.css` | Shared look |
 | `firebase-config.js` | Your Firebase connection settings |
 | `database.rules.json` | The database rules to paste into Firebase |
@@ -39,4 +45,4 @@ The Firebase config isn't a secret; access is controlled by the rules. The rules
 
 ## Adding questions
 
-Edit `questions.js`. Each category is `["Name", [[clue, answer, [other accepted answers]], …]]`, written in groups of five from easiest ($200) to hardest ($1000). A category can have 5, 10 or 15 clues. The game picks one clue per level at random.
+Edit `questions.js` or `questions-more.js`. Each category is `["Name", [[clue, answer, [other accepted answers]], …]]`, written in groups of five from easiest ($200) to hardest ($1000). A category can have 5, 10 or 15 clues. The game picks one clue per level at random.

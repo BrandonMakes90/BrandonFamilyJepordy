@@ -69,7 +69,7 @@ function say(text) {
 }
 
 // ---------- state ----------
-const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0, log:[], logId:0};
+const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0, log:[], logId:0, diff:'medium', adult:false};
 let db = null, code = null, R = null, unsub = [];
 
 // ---------- Firebase room ----------
@@ -132,7 +132,7 @@ function renderLobby() {
 function renderBoard() {
   $('#board').innerHTML = S.board.map(c => `<div class="cat">${esc(c.name)}</div>`).join('') +
     [0,1,2,3,4].map(ri => S.board.map((c, ci) => { const k = c.clues[ri]; return `<button class="tile" type="button" data-ci="${ci}" data-ri="${ri}" ${k.used || S.phase !== 'board' ? 'disabled' : ''}>${k.used ? '' : '$' + k.val}</button>`; }).join('')).join('');
-  $('#rnd').textContent = S.round === 3 ? 'Final round' : S.round === 2 ? 'Double round' : S.round === 1 ? 'Round one' : 'Lobby';
+  $('#rnd').textContent = (S.round === 3 ? 'Final round' : S.round === 2 ? 'Double round' : S.round === 1 ? 'Round one' : 'Lobby') + (S.round ? ' · ' + DIFF_NAME[S.diff] : '');
   $('#msg').textContent = S.phase === 'board' && S.control ? (S.msg || `${name(S.control)}, pick a clue on your phone: tap it or say "Category for 400"`) : '';
   $('#joinpill').hidden = !code;
 }
@@ -160,24 +160,42 @@ const wagerMax = () => Math.max(S.scores[S.control] || 0, S.round === 1 ? 1000 :
 
 // ---------- categories before each round ----------
 const ALL = CATS.map((_, i) => i);
+const isAdult = i => !!(CATS[i][2] && CATS[i][2].adult);
+const allowed = i => S.adult || !isAdult(i);
+const TIERS = {easy: [0, 0, 1, 1, 2], medium: [0, 1, 2, 3, 4], hard: [2, 3, 3, 4, 4]};
+const DIFF_NAME = {easy: 'Easy', medium: 'Medium', hard: 'Hard'};
 function loadUsed() { try { return JSON.parse(localStorage.getItem('clueboard-used') || '[]'); } catch (e) { return []; } }
 function saveUsed(u) { try { localStorage.setItem('clueboard-used', JSON.stringify(u)); } catch (e) {} }
-function freshPool(ex) { const used = loadUsed(); const ok = ALL.filter(i => !ex.has(i) && !S.gameUsed.has(i)); const fresh = ok.filter(i => !used.includes(CATS[i][0])); return fresh.length ? fresh : ok; }
-function suggestCats(n) { const used = loadUsed(); let pool = ALL.filter(i => !S.gameUsed.has(i) && !used.includes(CATS[i][0])); if (pool.length < n) { saveUsed([]); pool = ALL.filter(i => !S.gameUsed.has(i)); } return shuffle(pool).slice(0, n); }
+// clues shown in recent games, so they aren't repeated
+const clueKey = q => { let h = 5381; for (let i = 0; i < q.length; i++) h = ((h << 5) + h + q.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+let SEEN = new Set(); try { SEEN = new Set(JSON.parse(localStorage.getItem('clueboard-seen') || '[]')); } catch (e) {}
+function markSeen(q) { const k = clueKey(q); SEEN.delete(k); SEEN.add(k); const arr = [...SEEN].slice(-2500); SEEN = new Set(arr); try { localStorage.setItem('clueboard-seen', JSON.stringify(arr)); } catch (e) {} }
+const pickFresh = list => { if (!list.length) return null; const fresh = list.filter(c => !SEEN.has(clueKey(c[0]))); const from = fresh.length ? fresh : list; return from[Math.floor(Math.random() * from.length)]; };
+function freshPool(ex) { const used = loadUsed(); const ok = ALL.filter(i => allowed(i) && !ex.has(i) && !S.gameUsed.has(i)); const fresh = ok.filter(i => !used.includes(CATS[i][0])); return fresh.length ? fresh : ok; }
+function suggestCats(n) { const used = loadUsed(); let pool = ALL.filter(i => allowed(i) && !S.gameUsed.has(i) && !used.includes(CATS[i][0])); if (pool.length < n) { saveUsed([]); pool = ALL.filter(i => allowed(i) && !S.gameUsed.has(i)); } return shuffle(pool).slice(0, n); }
 function showPre() {
   S.phase = 'pre'; S.pending = suggestCats(6); closeOv();
-  $('#preT').textContent = S.round === 2 ? 'Double round categories' : 'Round one categories';
-  $('#preP').textContent = (S.round === 2 ? 'Values are doubled and there are two Daily Doubles. ' + name(S.control) + ' picks first. ' : '') + 'Swap any category, or choose one from the list (' + CATS.length + ' in the library).';
+  $('#preT').textContent = (S.round === 2 ? 'Double round categories' : 'Round one categories') + ' · ' + DIFF_NAME[S.diff];
+  const count = ALL.filter(allowed).length;
+  $('#preP').textContent = (S.round === 2 ? 'Values are doubled and there are two Daily Doubles. ' + name(S.control) + ' picks first. ' : '') + 'Swap any category, or choose one from the list (' + count + ' in the library' + (S.adult ? ', 18+ included' : '') + ').';
   renderPre(); $('#pre').hidden = false; renderBoard(); renderPods(); pub();
 }
 function renderPre() {
-  const sorted = ALL.slice().sort((a, b) => CATS[a][0].localeCompare(CATS[b][0]));
-  $('#preList').innerHTML = S.pending.map((ci, k) => `<div class="prow"><span class="pn">${k + 1}</span><select data-slot="${k}" aria-label="Category ${k + 1}">${sorted.map(i => `<option value="${i}"${i === ci ? ' selected' : ''}${i !== ci && (S.pending.includes(i) || S.gameUsed.has(i)) ? ' disabled' : ''}>${esc(CATS[i][0])}</option>`).join('')}</select><button class="ghost" type="button" data-swap="${k}">Swap</button></div>`).join('');
+  const sorted = ALL.filter(i => allowed(i)).sort((a, b) => CATS[a][0].localeCompare(CATS[b][0]));
+  $('#preList').innerHTML = S.pending.map((ci, k) => `<div class="prow"><span class="pn">${k + 1}</span><select data-slot="${k}" aria-label="Category ${k + 1}">${sorted.map(i => `<option value="${i}"${i === ci ? ' selected' : ''}${i !== ci && (S.pending.includes(i) || S.gameUsed.has(i)) ? ' disabled' : ''}>${esc(CATS[i][0])}${isAdult(i) ? ' (18+)' : ''}</option>`).join('')}</select><button class="ghost" type="button" data-swap="${k}">Swap</button></div>`).join('');
 }
 function buildRound(r) {
-  S.lastCat = null; const base = r === 1 ? 200 : 400;
+  S.lastCat = null; const base = r === 1 ? 200 : 400; const tiers = TIERS[S.diff] || TIERS.medium;
   const names = S.pending.map(i => CATS[i][0]); saveUsed(loadUsed().filter(n => !names.includes(n)).concat(names)); S.pending.forEach(i => S.gameUsed.add(i));
-  S.board = S.pending.map(i => { const [nm, cl] = CATS[i]; return {name: nm, clues: [0,1,2,3,4].map(t => { const opts = cl.filter((_, k) => k % 5 === t); const [q, a, alts] = opts[Math.floor(Math.random() * opts.length)]; return {q, a, alts, val: base * (t + 1), used: false, dd: false}; })}; });
+  S.board = S.pending.map(i => {
+    const [nm, cl] = CATS[i]; const taken = new Set();
+    return {name: nm, clues: tiers.map((t, row) => {
+      let opts = cl.filter((c, k) => k % 5 === t && !taken.has(c));
+      if (!opts.length) opts = cl.filter(c => !taken.has(c)); // safety net for small categories
+      const c = pickFresh(opts); taken.add(c); const [q, a, alts] = c;
+      return {q, a, alts, val: base * (row + 1), used: false, dd: false};
+    })};
+  });
   const spots = shuffle(S.board.flatMap((c, ci) => c.clues.map((_, ri) => [ci, ri])).filter(([, ri]) => ri > 0));
   const used = new Set(); let n = r === 1 ? 1 : 2; for (const [ci, ri] of spots) { if (n && !used.has(ci)) { S.board[ci].clues[ri].dd = true; used.add(ci); n--; } }
 }
@@ -185,12 +203,13 @@ function startRound() { $('#pre').hidden = true; buildRound(S.round); S.phase = 
 
 // ---------- game flow ----------
 function startGame() {
-  S.rounds = +$('#len').value; S.read = $('#optRead').checked;
+  S.rounds = +$('#len').value; S.read = $('#optRead').checked; S.diff = $('#diff').value; S.adult = $('#optAdult').checked;
+  try { localStorage.setItem('clueboard-settings', JSON.stringify({len: S.rounds, read: S.read, diff: S.diff, adult: S.adult})); } catch (e) {}
   for (const p of S.order) S.scores[p] = 0; S.round = 1; S.gameUsed = new Set(); S.control = S.order[Math.floor(Math.random() * S.order.length)];
   $('#lobby').hidden = true; showPre();
 }
 function pick(ci, ri) {
-  if (S.phase !== 'board') return; S.lastCat = ci; S.cur = [ci, ri]; S.tried = new Set(); S.ans = null; S.dd = curClue().dd; S.verdict = null; S.msg = '';
+  if (S.phase !== 'board') return; S.lastCat = ci; S.cur = [ci, ri]; markSeen(curClue().q); S.tried = new Set(); S.ans = null; S.dd = curClue().dd; S.verdict = null; S.msg = '';
   if (S.dd) { S.phase = 'wager'; snd('dd'); ov(metaFor(), 'Daily Double!', `${name(S.control)}, enter your wager on your phone ($5 to ${money(wagerMax())})`, `<input id="wag" type="number" min="5" max="${wagerMax()}" value="${Math.min(wagerMax(), 1000)}" aria-label="Wager" style="width:140px"><button class="ghost" data-act="lockwager" type="button">Enter wager here instead</button>`, {hot: true}); return; }
   readClue();
 }
@@ -276,7 +295,7 @@ function nextRound() {
 
 // ---------- final round ----------
 function startFinal() {
-  S.round = 3; S.board = []; S.cur = null; S.ans = null; S.tried = new Set(); renderBoard(); const f = shuffle(FINALS.slice())[0];
+  S.round = 3; S.board = []; S.cur = null; S.ans = null; S.tried = new Set(); renderBoard(); const f = pickFresh(FINALS); markSeen(f[1]);
   S.f = {cat: f[0], q: f[1], a: f[2], alts: f[3], wag: {}, wdone: new Set(), text: {}, done: new Set(), ok: {}};
   S.phase = 'fwager'; finalWagerScreen();
 }
@@ -383,6 +402,7 @@ function act(a, p) {
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.matches('input,select,textarea')) { if (S.phase === 'result') cont(); else if (S.phase === 'reveal') backToBoard(); } });
 
 // ---------- start ----------
+try { const st = JSON.parse(localStorage.getItem('clueboard-settings') || 'null'); if (st) { $('#len').value = String(st.len || 3); $('#optRead').checked = st.read !== false; $('#diff').value = st.diff || 'medium'; $('#optAdult').checked = !!st.adult; } } catch (e) {}
 renderBoard(); renderPods();
 if (!firebaseConfig) { $('#lobby').hidden = true; $('#nocfg').hidden = false; }
 else {

@@ -103,7 +103,17 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
             <option value="1">1 round</option>
           </select>
         </label>
+        <label>Difficulty
+          <select id="diff">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
         <label class="chk"><input type="checkbox" id="optRead" checked> Read clues aloud</label>
+        <label class="chk"><input type="checkbox" id="optAdult"> Include 18+ categories</label>
       </div>
       <div class="row">
         <button class="gold" id="startBtn" type="button" disabled>Start game</button>
@@ -158,6 +168,7 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="questions.js"></script>
+<script src="questions-more.js"></script>
 <script type="module" src="host.js"></script>
 </body>
 </html>
