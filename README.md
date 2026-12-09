@@ -17,6 +17,16 @@ A Jeopardy-style game for game night. The board runs on a TV or laptop. Everyone
 
 Voice answers work in Chrome on Android and in Safari on iPhone (Siri / dictation must be on). Any phone can type answers instead.
 
+## Who Said It?
+
+A second party game lives at `/who/` (jep.brandonwait.com/who). Everyone answers the same prompt anonymously on their phone, then the TV shows each answer and everyone votes on who wrote it.
+
+- **Scoring:** +100 for each correct guess, +100 to the author for every person they fool, and +50 per vote for the funniest answer at the end of each round.
+- **Spice:** Mild only, Mixed (starts mild and gets spicier) or Mostly spicy. There are about 90 mild and 70 spicy prompts.
+- **Your own prompts:** type them into the lobby box, one per line. They're mixed into the game first.
+- Needs at least 3 players. Recently used prompts are skipped. Use **Skip ahead** (or the right arrow key) on the TV to move things along.
+- Files: `who/index.html`, `who/host.js`, `who/play.html`, `who/prompts.js`.
+
 ## Difficulty and repeats
 
 Every category has clues at five levels, from easiest to hardest. **Medium** puts one of each level on the board, from $200 to $1000. **Easy** fills the board with the easier levels and **Hard** with the harder ones; the dollar values stay the same.
