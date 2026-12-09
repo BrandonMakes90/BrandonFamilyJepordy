@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Who Said It? · Host</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Libre+Baskerville:wght@700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>
+/* Who Said It?: Christmas-party sibling of Clue Board. Pine green, cranberry, gold. */
+:root{--bg:#05170d;--tile:#0e3b22;--tile2:#155a33;--gold:#ffcc3d;--red:#ff5d62;--mute:#bfe3c9;--berry:#c8102e}
+body{background:radial-gradient(1200px 600px at 50% -10%,#145c33 0%,var(--bg) 62%)}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px max(3vw,14px);max-width:1400px;margin:0 auto}
+.top .sp{flex:1}.rnd{font:500 16px Oswald,sans-serif;color:var(--mute);text-transform:uppercase}
+.joinpill{font:600 15px Inter,sans-serif;color:var(--mute)}.joinpill b{color:var(--gold);font:700 20px Oswald,sans-serif;letter-spacing:.08em}
+main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
+.stage{background:linear-gradient(180deg,var(--tile2),var(--tile));border:3px solid #ffffff22;border-radius:18px;min-height:56vh;padding:clamp(18px,3vw,40px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;box-shadow:0 20px 60px #0008;position:relative;overflow:hidden}
+.stage::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,#ffffff06 0 18px,transparent 18px 36px);pointer-events:none}
+.kick{font:500 clamp(14px,1.8vw,20px) Oswald,sans-serif;text-transform:uppercase;color:var(--mute);letter-spacing:.04em}
+.prompt{font:700 clamp(24px,3.8vw,50px)/1.2 'Libre Baskerville',Georgia,serif;max-width:1100px;text-shadow:3px 3px 0 #0006;text-wrap:balance}
+.prompt.small{font-size:clamp(16px,2vw,24px);color:var(--mute);text-shadow:none}
+.quote{font:700 clamp(26px,4.4vw,58px)/1.2 Inter,sans-serif;max-width:1100px;color:#fff;background:#00000030;border-radius:16px;padding:18px 28px;text-wrap:balance;overflow-wrap:anywhere}
+.quote::before{content:"“";color:var(--gold)}.quote::after{content:"”";color:var(--gold)}
+.st{font:600 clamp(16px,2vw,24px)/1.3 Inter,sans-serif;min-height:1.3em}.st.hot{color:var(--gold)}
+.big{font:700 clamp(34px,5vw,64px)/1.05 Oswald,sans-serif;color:var(--gold);text-shadow:3px 3px 0 #0008;text-transform:uppercase}
+.bar{width:min(700px,90%);height:10px;background:#0006;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ff9a3d)}
+#sbody{display:flex;flex-direction:column;align-items:center;gap:16px;width:100%;position:relative}
+#barWrap{position:relative}
+.ctrls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.votes{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:1100px}
+.vchip{background:#00000035;border:2px solid #ffffff33;border-radius:12px;padding:8px 14px;font-weight:600}
+.vchip b{color:var(--gold)}.vchip.y{border-color:var(--green);background:#3ee08f26}.vchip.n{opacity:.8}
+.alist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;width:min(1100px,100%);text-align:left}
+.aitem{background:#00000035;border-radius:12px;padding:12px 16px;font-size:clamp(16px,1.6vw,20px);display:flex;gap:10px}
+.aitem .n{font:700 20px Oswald,sans-serif;color:var(--gold);min-width:1.5em}
+.aitem.win{outline:3px solid var(--gold)}
+.aitem small{display:block;color:var(--mute);margin-top:4px}
+.pods{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
+.pod{background:linear-gradient(180deg,#123d24,#07200f);border:3px solid #2c6b45;border-radius:14px;padding:10px 14px;position:relative}
+.pod .nm{font:700 18px Oswald,sans-serif;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pod .sc{font:700 clamp(22px,2.6vw,32px)/1.1 Oswald,sans-serif;color:var(--gold)}
+.pod .tag{font-size:13px;color:var(--mute);font-weight:700;min-height:1.3em}
+.pod.done{border-color:var(--green)}.pod.done .tag{color:var(--green)}
+.pod .kick2{position:absolute;top:4px;right:4px;min-height:28px;padding:0 8px;background:transparent;color:var(--mute);border:0}
+.overlay{position:fixed;inset:0;z-index:20;background:#020a05cc;display:grid;place-items:center;padding:16px;overflow:auto}
+.card{background:linear-gradient(180deg,#14502d,#0a2c18);border-color:var(--gold)}
+.lobby{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:start;width:min(1000px,100%)}
+.qr{background:#fff;border-radius:14px;padding:10px;width:min(280px,70vw)}.qr svg{display:block;width:100%;height:auto}
+.url{font:600 15px Inter,sans-serif;color:var(--mute);overflow-wrap:anywhere;margin-top:8px;text-align:center}
+.code{font:700 64px/1 Oswald,sans-serif;color:var(--gold);letter-spacing:.12em;text-shadow:3px 3px 0 #000}
+.plist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px;min-height:44px}
+.chip{background:#00000040;border:2px solid #2c6b45;border-radius:999px;padding:6px 14px;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+.row label{display:flex;gap:8px;align-items:center;font-weight:600}
+.chk input{width:22px;height:22px;min-height:0}
+textarea{width:100%;min-height:84px;font:16px Inter,sans-serif;border-radius:10px;border:2px solid #ffffff44;background:#00000040;color:#fff;padding:10px}
+.hint{font-size:14px;color:var(--mute)}
+@media(max-width:720px){.lobby{grid-template-columns:1fr;justify-items:center}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand">WHO SAID IT?</div>
+  <div class="rnd" id="rnd">Lobby</div>
+  <div class="sp"></div>
+  <div class="joinpill" id="joinpill" hidden>Join on your phone · code <b id="codeTop"></b></div>
+  <button class="ghost" id="skipBtn" type="button" hidden>Skip ahead</button>
+  <button class="ghost" id="lobbyBtn" type="button">Lobby / players</button>
+</div>
+<main>
+  <section class="stage" id="stage"><div id="sbody" aria-live="polite"></div><div class="bar" id="barWrap"><i id="bar"></i></div></section>
+  <div class="pods" id="pods"></div>
+</main>
+
+<div class="overlay" id="lobby">
+  <div class="card lobby">
+    <div>
+      <div class="qr" id="qr"></div>
+      <div class="url" id="joinUrl"></div>
+    </div>
+    <div>
+      <h2>Who Said It?</h2>
+      <p>Everyone answers the same prompt on their phone, anonymously. Then guess who wrote each answer. Fool people for points, guess right for points, and vote for the funniest answer each round.</p>
+      <div class="code" id="code">····</div>
+      <div class="plist" id="plist"><span class="hint">Waiting for players… (3 or more)</span></div>
+      <div class="row">
+        <label>Rounds
+          <select id="rounds"><option>4</option><option selected>6</option><option>8</option><option>10</option></select>
+        </label>
+        <label>Spice
+          <select id="spice">
+            <option value="mild">Mild only</option>
+            <option value="mixed" selected>Mixed (gets spicier)</option>
+            <option value="spicy">Mostly spicy</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" id="optRead" checked> Read prompts aloud</label>
+      </div>
+      <label class="hint" for="custom">Your own prompts, one per line (optional; they're mixed in first)</label>
+      <textarea id="custom" placeholder="What's Dad's real secret ingredient?&#10;What really happened at Thanksgiving 2019?"></textarea>
+      <div class="row" style="margin-top:12px">
+        <button class="gold" id="startBtn" type="button" disabled>Start game</button>
+        <button class="ghost" id="resumeBtn" type="button" hidden>Back to game</button>
+        <button class="ghost" id="newRoomBtn" type="button">New room code</button>
+        <a class="hint" href="../" style="margin-left:auto">Play Clue Board instead</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="nocfg" hidden>
+  <div class="card" style="max-width:600px"><h2>Almost ready</h2><p>This game needs the Firebase settings in firebase-config.js at the top of the site.</p></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="prompts.js"></script>
+<script type="module" src="host.js"></script>
+</body>
+</html>

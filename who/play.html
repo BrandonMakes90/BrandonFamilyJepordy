@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e3b22">
+<title>Who Said It? · Phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>
+:root{--bg:#05170d;--tile:#0e3b22;--tile2:#155a33;--gold:#ffcc3d;--mute:#bfe3c9}
+body{background:radial-gradient(900px 500px at 50% -10%,#145c33 0%,var(--bg) 62%);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:520px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px;min-height:100dvh}
+.head{display:flex;align-items:center;gap:10px}.head .brand{font-size:22px}.head .sp{flex:1}
+.me{text-align:right;line-height:1.1}.me .nm{font:700 16px Oswald,sans-serif;text-transform:uppercase}.me .sc{font:700 26px Oswald,sans-serif;color:var(--gold)}
+.card{background:linear-gradient(180deg,#14502d,#0a2c18)}
+label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
+.status{font:700 clamp(22px,6vw,30px)/1.15 Oswald,sans-serif;text-align:center;text-transform:uppercase;text-wrap:balance}
+.sub{color:var(--mute);text-align:center;min-height:1.4em}
+.prompt{background:var(--tile);border-radius:14px;padding:14px;font:700 19px/1.35 Georgia,serif;text-align:center;box-shadow:inset 0 0 0 2px #ffffff22}
+.quote{background:#00000040;border-radius:14px;padding:16px;font:700 21px/1.3 Inter,sans-serif;text-align:center;overflow-wrap:anywhere}
+textarea{width:100%;min-height:110px;font:17px Inter,sans-serif;border-radius:12px;border:2px solid #ffffff44;background:#00000040;color:#fff;padding:12px}
+.big{width:100%;min-height:60px;font-size:20px;border-radius:14px}
+.pick{display:grid;gap:10px}
+.pick button{min-height:58px;font:700 19px Oswald,sans-serif;text-transform:uppercase;background:var(--tile2);color:#fff;border:2px solid #ffffff33;border-radius:14px}
+.pick button.on{background:var(--gold);color:#1a1300;border-color:var(--gold)}
+.pick button.txt{font:600 17px Inter,sans-serif;text-transform:none;text-align:left;padding:12px 14px}
+.res{font:700 26px Oswald,sans-serif;text-align:center}.res.y{color:var(--green)}.res.n{color:var(--red)}
+.count{text-align:right;color:var(--mute);font-size:13px;margin-top:-8px}
+.lb{display:grid;gap:6px}.lb div{display:flex;justify-content:space-between;background:#00000040;border-radius:10px;padding:8px 12px;font-weight:700}
+.foot{margin-top:auto;color:var(--mute);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><div class="brand">WHO SAID IT?</div><div class="sp"></div><div class="me" id="me" hidden><div class="nm" id="myName"></div><div class="sc" id="myScore">0</div></div></div>
+
+  <form class="card" id="joinForm">
+    <h2>Join the game</h2>
+    <p>Enter the room code shown on the TV and your name.</p>
+    <label class="f">Room code<input id="roomIn" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-weight:700"></label>
+    <label class="f">Your name<input id="nameIn" maxlength="18" autocomplete="nickname"></label>
+    <button class="gold big" type="submit">Join</button>
+    <p class="sub" id="joinMsg" style="margin-top:10px"></p>
+  </form>
+
+  <section id="game" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="status" id="status">You're in!</div>
+    <div class="sub" id="sub"></div>
+    <div id="area"></div>
+  </section>
+
+  <div class="foot">Answers are anonymous until the reveal. Tip: use your keyboard's mic button to dictate.</div>
+</div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, set, push, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+let firebaseConfig = null;
+try { ({ firebaseConfig } = await import('../firebase-config.js')); } catch (e) { firebaseConfig = null; }
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db = null, code = '', pid = '', myName = '', st = null, unsub = [];
+let mine = '', mineRound = -1, editing = false, draft = '', myVote = {}, myFav = null;
+
+const qs = new URLSearchParams(location.search);
+try { $('#nameIn').value = localStorage.getItem('clueboard-name') || ''; } catch (e) {}
+$('#roomIn').value = (qs.get('room') || '').toUpperCase();
+if (!firebaseConfig) $('#joinMsg').textContent = 'The host hasn\'t finished setting up yet.';
+else db = getDatabase(initializeApp(firebaseConfig));
+
+$('#joinForm').addEventListener('submit', e => { e.preventDefault(); join(); });
+async function join() {
+  if (!db) return;
+  code = $('#roomIn').value.trim().toUpperCase(); myName = $('#nameIn').value.trim().slice(0, 18);
+  if (code.length !== 4 || !myName) { $('#joinMsg').textContent = 'Enter the 4-letter room code and your name.'; return; }
+  try { localStorage.setItem('clueboard-name', myName); pid = localStorage.getItem('who-pid-' + code) || ''; } catch (e) {}
+  if (!pid) { pid = 'w' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('who-pid-' + code, pid); } catch (e) {} }
+  try { await set(ref(db, `rooms/${code}/players/${pid}`), {name: myName, joined: serverTimestamp()}); }
+  catch (err) { $('#joinMsg').textContent = 'Couldn\'t join: ' + err.message; return; }
+  history.replaceState(null, '', '?room=' + code);
+  $('#joinForm').hidden = true; $('#game').hidden = false; $('#me').hidden = false; $('#myName').textContent = myName;
+  unsub.forEach(u => u()); unsub = [];
+  unsub.push(onValue(ref(db, `rooms/${code}/state`), s => { st = s.val(); render(); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/scores/${pid}`), s => { $('#myScore').textContent = (s.val() || 0).toLocaleString(); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/players/${pid}`), s => { if (!s.exists()) { $('#game').hidden = true; $('#joinForm').hidden = false; $('#joinMsg').textContent = 'You were removed from the room. Join again to rejoin.'; } }));
+}
+const send = (type, data = {}) => push(ref(db, `rooms/${code}/events`), {pid, type, t: serverTimestamp(), ...data}).catch(() => {});
+const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === String(b || '').replace(/\s+/g, ' ').trim();
+
+function render() {
+  const A = $('#area'), S = (a, b) => { $('#status').textContent = a; $('#sub').textContent = b || ''; };
+  if (!st) { S('Waiting for the host…', 'Room ' + code); A.innerHTML = ''; return; }
+  const nm = p => (st.names && st.names[p]) || 'Someone';
+  if (st.round !== mineRound) { mineRound = st.round; mine = ''; editing = false; draft = ''; myVote = {}; myFav = null; }
+  const ph = st.phase; const others = Object.keys(st.names || {}).filter(p => p !== pid);
+  if (ph === 'lobby') { S('You\'re in!', 'Waiting for the host to start the game.'); A.innerHTML = ''; }
+  else if (ph === 'answer') {
+    const done = (st.answered || []).includes(pid) && mine;
+    if (done && !editing) { S('Answer locked in', 'Waiting for everyone else…'); A.innerHTML = `<div class="prompt">${esc(st.prompt)}</div><div class="quote">${esc(mine)}</div><button class="ghost big" type="button" data-act="edit">Change my answer</button>`; }
+    else if (!$('#ans')) {
+      S(`Round ${st.round} of ${st.rounds}`, 'Write something only you would say. It stays anonymous.');
+      A.innerHTML = `<div class="prompt">${esc(st.prompt)}</div><textarea id="ans" maxlength="140" placeholder="Your answer…" enterkeyhint="send">${esc(draft || mine)}</textarea><div class="count" id="cnt"></div><button class="gold big" type="button" data-act="send">Send answer</button>`;
+      const t = $('#ans'); t.addEventListener('input', () => { draft = t.value; $('#cnt').textContent = (140 - t.value.length) + ' left'; });
+    }
+  }
+  else if (ph === 'guess') {
+    const isMine = same(st.answer, mine), v = myVote[st.idx];
+    S('Who said it?', isMine ? `Answer ${st.idx + 1} of ${st.total} · (psst, it's yours, tap anyone to bluff)` : `Answer ${st.idx + 1} of ${st.total}`);
+    A.innerHTML = `<div class="quote">${esc(st.answer)}</div><div class="pick">${others.map(p => `<button type="button" data-vote="${esc(p)}" class="${v === p ? 'on' : ''}">${esc(nm(p))}</button>`).join('')}</div>`;
+  }
+  else if (ph === 'reveal' && st.reveal) {
+    const R = st.reveal, v = R.votes ? R.votes[pid] : null;
+    if (R.author === pid) { S(R.fooled ? `You fooled ${R.fooled}!` : 'Busted!', R.fooled ? `+${R.fooled * 100} points` : 'Everyone saw right through you.'); A.innerHTML = `<div class="quote">${esc(R.text)}</div><div class="res ${R.fooled ? 'y' : 'n'}">${R.fooled ? '😈' : '🙈'}</div>`; vibrate(R.fooled ? [40, 60, 40] : 150); }
+    else { const ok = v === R.author; S(`It was ${nm(R.author)}!`, v ? (ok ? 'You got it! +100' : `You guessed ${nm(v)}.`) : 'You didn\'t vote.'); A.innerHTML = `<div class="quote">${esc(R.text)}</div><div class="res ${ok ? 'y' : 'n'}">${ok ? '✓' : '✗'}</div>`; if (v) vibrate(ok ? [40, 60, 40] : 150); }
+  }
+  else if (ph === 'fav') {
+    const list = (st.favs || []).filter(f => !same(f.text, mine));
+    S('Funniest answer?', myFav != null ? 'Vote counted. You can change it.' : 'Tap your favourite. You can\'t vote for your own.');
+    A.innerHTML = `<div class="pick">${list.map(f => `<button type="button" class="txt${myFav === f.i ? ' on' : ''}" data-fav="${f.i}">${esc(f.text)}</button>`).join('')}</div>`;
+  }
+  else if (ph === 'results' && st.results) {
+    const R = st.results, win = R.winners.map(i => R.list[i]).filter(Boolean);
+    const mineIdx = R.list.findIndex(x => x.author === pid); const myCount = mineIdx >= 0 ? (R.counts[mineIdx] || 0) : 0;
+    S(win.length && R.counts[R.winners[0]] ? 'Funniest answer' : 'No favourite this time', myCount ? `Your answer got ${myCount} vote${myCount > 1 ? 's' : ''}: +${myCount * 50}` : '');
+    A.innerHTML = win.length && R.counts[R.winners[0]] ? win.map(w => `<div class="quote">${esc(w.text)}</div><div class="sub">by ${esc(nm(w.author))}</div>`).join('') : '';
+  }
+  else if (ph === 'skipped') { S('Skipping this one', 'Not enough answers came in.'); A.innerHTML = ''; }
+  else if (ph === 'over') {
+    S('Game over', ''); A.innerHTML = '<div class="lb" id="lb"></div>';
+    onValue(ref(db, `rooms/${code}/scores`), s => { const v = s.val() || {}; const lb = $('#lb'); if (lb) lb.innerHTML = Object.keys(st.names || {}).sort((a, b) => (v[b] || 0) - (v[a] || 0)).map((p, i) => `<div><span>${i + 1}. ${esc(nm(p))}${p === pid ? ' (you)' : ''}</span><span>${(v[p] || 0).toLocaleString()}</span></div>`).join(''); }, {onlyOnce: true});
+  }
+}
+
+$('#area').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !st) return;
+  if (b.dataset.act === 'send') { const t = ($('#ans').value || '').trim(); if (!t) return; mine = t.slice(0, 140); editing = false; draft = ''; send('answer', {text: mine}); vibrate(40); $('#area').innerHTML = ''; $('#status').textContent = 'Answer locked in'; $('#sub').textContent = 'Sending…'; }
+  else if (b.dataset.act === 'edit') { editing = true; draft = mine; $('#area').innerHTML = ''; render(); }
+  else if (b.dataset.vote) { myVote[st.idx] = b.dataset.vote; send('vote', {idx: st.idx, target: b.dataset.vote}); vibrate(30); render(); }
+  else if (b.dataset.fav != null) { myFav = +b.dataset.fav; send('fav', {i: myFav}); vibrate(30); render(); }
+});
+$('#area').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ans') { e.preventDefault(); const b = $('[data-act="send"]'); if (b) b.click(); } });
+try { const r = $('#roomIn').value; if (db && r && $('#nameIn').value && localStorage.getItem('who-pid-' + r)) join(); else if (r) $('#nameIn').focus(); } catch (e) {}
+</script>
+</body>
+</html>
