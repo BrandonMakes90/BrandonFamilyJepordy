@@ -27,6 +27,16 @@ A second party game lives at `/who/` (jep.brandonwait.com/who). Everyone answers
 - Needs at least 3 players. Recently used prompts are skipped. Use **Skip ahead** (or the right arrow key) on the TV to move things along.
 - Files: `who/index.html`, `who/host.js`, `who/play.html`, `who/prompts.js`.
 
+## Mind Meld
+
+A Wavelength-style guessing game at `/meld/` (jep.brandonwait.com/meld). Each turn has a spectrum card, like Overrated to Underrated. The psychic's phone shows where a hidden target sits on the dial, and they give a clue that would land there.
+
+- **Two teams** (Team Nice and Team Naughty, at least 2 each): the psychic's teammates drag one shared dial from their phones, and the TV dial moves live. Then the other team calls whether the target is left or right of the dial. Scoring: 4 for a bullseye, 3 or 2 for close, and +1 to the other team for a correct left/right call (no steal on a bullseye). First to 8, 10 or 15 wins.
+- **Everyone for themselves** (3+ players): everyone sets their own dial privately. Each player scores by how close they land, and the psychic scores what their best guesser scored.
+- **Cards:** 135 spectrums, plus 25 more 18+ ones with the toggle on. Recently used cards are skipped.
+- Tap a name in the lobby to move them between teams, or use **Shuffle teams**.
+- Files: `meld/index.html`, `meld/host.js`, `meld/play.html`, `meld/cards.js`, `meld/dial.js`.
+
 ## Difficulty and repeats
 
 Every category has clues at five levels, from easiest to hardest. **Medium** puts one of each level on the board, from $200 to $1000. **Easy** fills the board with the easier levels and **Hard** with the harder ones; the dollar values stay the same.
