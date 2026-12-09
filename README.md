@@ -1,2 +1,42 @@
-# BrandonFamilyJepordy
-Family trivia game night: big-screen board with phone buzzers and voice answers
+# Brandon Family Jeopardy (Clue Board)
+
+A Jeopardy-style game for game night. The board runs on a TV or laptop. Everyone plays from their own phone: buzzing in, picking clues, and answering by voice or by typing.
+
+- **Host screen:** `https://brandonmakes90.github.io/BrandonFamilyJepordy/`
+- **Phones:** scan the QR code on the TV, or open `…/play.html` and enter the room code.
+
+## How a game works
+
+1. Open the host screen on the TV or laptop. It shows a QR code and a 4-letter room code.
+2. Players scan the code, type their name, and tap **Join**. Allow the microphone when asked.
+3. On the TV, pick the game length and click **Start game**. Swap any categories you don't like, then click **Start round**.
+4. The player in control picks a clue on their phone, either by tapping it or by saying something like "Hockey for 400".
+5. After the clue is read, everyone races to hit **BUZZ**. The winner says their answer right away, and the game judges it automatically.
+6. If the auto-judge gets one wrong, click **Overrule** on the TV within a few seconds.
+7. Daily Doubles and the final round wagers are entered on the phone.
+
+Voice answers work in Chrome on Android and in Safari on iPhone (Siri / dictation must be on). Any phone can type answers instead.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html`, `host.js` | The big-screen host |
+| `play.html` | The phone controller |
+| `questions.js` | The question library: 68 categories, 880 clues, 30 final clues |
+| `style.css` | Shared look |
+| `firebase-config.js` | Your Firebase connection settings |
+| `database.rules.json` | The database rules to paste into Firebase |
+
+## One-time Firebase setup
+
+1. In the [Firebase console](https://console.firebase.google.com/), open the project and go to **Build → Realtime Database → Create Database**. Choose a location and start in **locked mode**.
+2. On the database's **Rules** tab, paste the contents of `database.rules.json` and click **Publish**.
+3. Go to **Project settings** (gear icon) → **Your apps** → the **</>** (Web) button. Register an app (no hosting needed) and copy the `firebaseConfig` object.
+4. Paste it into `firebase-config.js` so it reads `export const firebaseConfig = { apiKey: "…", … };` and commit.
+
+The Firebase config isn't a secret; access is controlled by the rules. The rules only open the `rooms` area that the game uses.
+
+## Adding questions
+
+Edit `questions.js`. Each category is `["Name", [[clue, answer, [other accepted answers]], …]]`, written in groups of five from easiest ($200) to hardest ($1000). A category can have 5, 10 or 15 clues. The game picks one clue per level at random.

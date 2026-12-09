@@ -1,0 +1,363 @@
+// Clue Board host screen: runs the game on the big screen; phones connect through Firebase.
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, set, update, remove, get, onValue, onChildAdded, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const CATS = window.CATS, FINALS = window.FINALS;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString();
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// ---------- answer matching ----------
+const LEAD = /^(um+ |uh+ |so |i think |i believe |is it |its |it is |whats |what is |what are |what was |what were |who is |who are |who was |who were |wheres |where is |where are |when is |when was )+/;
+function norm(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(LEAD, '').split(' ').filter(w => !['the','a','an'].includes(w)).join(' '); }
+function lev(a, b) { const m = a.length, n = b.length; let p = Array.from({length: n + 1}, (_, i) => i); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+function matches(said, ans, alts) {
+  const s = norm(said); if (!s) return false; const S = ' ' + s + ' ', sq = s.replace(/ /g, '');
+  return [ans, ...(alts || [])].map(norm).filter(Boolean).some(c => {
+    const cq = c.replace(/ /g, '');
+    if (s === c || sq === cq || S.includes(' ' + c + ' ')) return true;
+    if (c.length >= 6 && (' ' + c + ' ').includes(S) && s.length >= c.length * .5) return true;
+    return cq.length >= 4 && 1 - lev(sq, cq) / Math.max(sq.length, cq.length) >= .78;
+  });
+}
+
+// ---------- spoken category picks ----------
+const NUMW = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20};
+const PSTOP = new Set('and of by the a an for in at to on'.split(' '));
+const FILL = new Set('i ill im ive take lets let us do go with please give me pick choose want would like dollars dollar bucks category ok okay um uh how about try same next'.split(' '));
+function parsePick(said) {
+  const t = said.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/(\d),(\d)/g, '$1$2').replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const vals = new Set(S.board.flatMap(c => c.clues.map(k => k.val))); const num = w => /^\d+$/.test(w) ? +w : (NUMW[w] ?? null);
+  let val = null; const skip = new Set();
+  for (let i = 0; i < t.length; i++) {
+    let n = num(t[i]), j = i + 1;
+    if (n === null) { if (t[i] !== 'thousand' || (i > 0 && num(t[i - 1]) !== null)) continue; n = 1; j = i; }
+    if (t[j] === 'thousand') { n *= 1000; j++; if (t[j] === 'and') j++; const m = num(t[j] || ''); if (m !== null && t[j + 1] === 'hundred') { n += m * 100; j += 2; } }
+    else if (t[j] === 'hundred') { n *= 100; j++; }
+    if (vals.has(n)) { val = n; for (let x = i; x < j; x++) skip.add(x); i = j - 1; }
+  }
+  const same = t.includes('same');
+  const rest = t.filter((w, i) => !skip.has(i) && !FILL.has(w) && !PSTOP.has(w));
+  let best = null;
+  S.board.forEach((c, ci) => {
+    if (c.clues.every(k => k.used)) return; const nt = norm(c.name).split(' ').filter(w => w && !PSTOP.has(w));
+    const hit = nt.filter(a => rest.some(b => b === a || (a.length >= 4 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a) || 1 - lev(a, b) / Math.max(a.length, b.length) >= .75)))).length;
+    if (!hit) return; const sc = hit / nt.length + hit * .01; if (!best || sc > best.sc) best = {ci, sc};
+  });
+  let ci = best ? best.ci : null;
+  if (ci === null && same && S.lastCat != null && !S.board[S.lastCat].clues.every(k => k.used)) ci = S.lastCat;
+  if (ci === null) return {err: val !== null ? 'which category?' : 'didn\'t catch a category. Try "Science for 400".'};
+  const cl = S.board[ci].clues;
+  if (val !== null) { const ri = cl.findIndex(k => k.val === val); if (ri < 0 || cl[ri].used) return {err: S.board[ci].name + ' for $' + val + ' is already gone.'}; return {ci, ri}; }
+  return {ci, ri: cl.findIndex(k => !k.used)};
+}
+
+// ---------- sound and speech ----------
+let ac = null;
+function snd(kind) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const t = ac.currentTime;
+  const seq = {buzz:[[523,.18,'square']],right:[[660,.12,'triangle'],[880,.22,'triangle']],wrong:[[160,.45,'sawtooth']],time:[[440,.12,'sine'],[440,.12,'sine'],[440,.12,'sine']],dd:[[523,.1,'triangle'],[659,.1,'triangle'],[784,.1,'triangle'],[1047,.3,'triangle']],join:[[784,.08,'triangle'],[1047,.12,'triangle']]}[kind] || [];
+  let at = t; for (const [f, d, w] of seq) { const o = ac.createOscillator(), g = ac.createGain(); o.type = w; o.frequency.value = f; g.gain.setValueAtTime(.18, at); g.gain.exponentialRampToValueAtTime(.001, at + d); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + d + .02); at += d + .04; } } catch (e) {} }
+function hush() { try { speechSynthesis.cancel(); } catch (e) {} }
+function say(text) {
+  if (!S.read || !('speechSynthesis' in window)) return new Promise(r => setTimeout(r, 900));
+  const cap = new Promise(r => setTimeout(r, Math.max(4000, text.length * 95)));
+  const p = new Promise(r => { try { const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.onend = r; u.onerror = r; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { r(); } });
+  return Promise.race([p, cap]);
+}
+
+// ---------- state ----------
+const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0};
+let db = null, code = null, R = null, unsub = [];
+
+// ---------- Firebase room ----------
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const newCode = () => Array.from({length: 4}, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+function path(p) { return ref(db, `rooms/${code}/${p}`); }
+async function openRoom(fresh) {
+  unsub.forEach(u => u()); unsub = [];
+  let c = null; try { c = localStorage.getItem('clueboard-room'); } catch (e) {}
+  if (fresh || !c) { c = newCode(); try { localStorage.setItem('clueboard-room', c); } catch (e) {} }
+  code = c;
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (fresh || !snap.exists()) { await set(ref(db, `rooms/${code}`), {meta: {created: serverTimestamp()}}); S.scores = {}; }
+  else { S.scores = (snap.val().scores) || {}; }
+  S.players = {}; S.order = [];
+  const joinUrl = new URL('play.html?room=' + code, location.href).href;
+  $('#code').textContent = code; $('#codeTop').textContent = code; $('#joinUrl').textContent = joinUrl;
+  try { const qr = qrcode(0, 'M'); qr.addData(joinUrl); qr.make(); $('#qr').innerHTML = qr.createSvgTag(6, 2); } catch (e) { $('#qr').textContent = 'QR unavailable: use the link below.'; }
+  unsub.push(onValue(path('players'), s => {
+    const v = s.val() || {}; const before = new Set(Object.keys(S.players));
+    S.players = {}; for (const [pid, p] of Object.entries(v)) if (p && p.name) S.players[pid] = {name: String(p.name).slice(0, 18), joined: p.joined || 0};
+    S.order = Object.keys(S.players).sort((a, b) => S.players[a].joined - S.players[b].joined);
+    for (const pid of S.order) { if (S.scores[pid] == null) S.scores[pid] = 0; if (!before.has(pid)) snd('join'); }
+    if (S.control && !S.players[S.control]) S.control = S.order[0] || null;
+    renderLobby(); renderPods(); pub();
+  }));
+  unsub.push(onChildAdded(path('events'), s => { const e = s.val(); remove(s.ref).catch(() => {}); try { handle(e || {}); } catch (err) { console.error(err); } }));
+  unsub.push(onValue(path('live'), s => { S.live = s.val() || {}; showLive(); }));
+  pub(); renderLobby();
+}
+const name = pid => (S.players[pid] && S.players[pid].name) || 'Someone';
+function pushScores() { if (db) set(path('scores'), S.scores).catch(() => {}); }
+function pub() {
+  if (!db || !code) return;
+  const showClue = ['reading','buzz','answer','judging','result','reveal','wager'].includes(S.phase) && S.cur && S.board[S.cur[0]];
+  const k = S.cur && S.board[S.cur[0]] ? curClue() : null;
+  const st = {
+    seq: ++S.seq, phase: S.phase, round: S.round, control: S.control || null, answerer: S.ans || null,
+    canBuzz: S.phase === 'buzz', tried: [...S.tried], msg: S.msg || '', timerMs: S.timerMs || 0,
+    names: Object.fromEntries(S.order.map(p => [p, name(p)])),
+    clue: showClue && S.phase !== 'wager' ? k.q : null, cat: showClue ? S.board[S.cur[0]].name : null,
+    val: showClue ? (S.dd ? S.wager : k.val) : null, dd: !!S.dd,
+    answer: S.phase === 'reveal' && k ? k.a : (S.phase === 'freveal' ? S.f.a : null),
+    verdict: S.phase === 'result' ? {pid: S.last.p, ok: S.verdict, said: S.last.said || ''} : null,
+    board: S.board.length && ['board','pre'].includes(S.phase) ? S.board.map(c => ({n: c.name, v: c.clues.map(x => x.used ? 0 : x.val)})) : null,
+    wagerMax: S.phase === 'wager' ? wagerMax() : null,
+    fin: S.f ? {cat: S.f.cat, q: ['fanswer','freveal'].includes(S.phase) ? S.f.q : null, wagered: [...S.f.wdone], answered: [...S.f.done], max: Object.fromEntries(S.order.map(p => [p, Math.max(0, S.scores[p] || 0)]))} : null
+  };
+  set(path('state'), st).catch(() => {});
+  pushScores();
+}
+
+// ---------- rendering ----------
+function renderLobby() {
+  const pl = $('#plist');
+  pl.innerHTML = S.order.length ? S.order.map(p => `<span class="chip">${esc(name(p))}</span>`).join('') : '<span style="color:var(--mute)">Waiting for players…</span>';
+  $('#startBtn').disabled = !S.order.length;
+  $('#resumeBtn').hidden = !(S.round > 0 && S.phase !== 'over' && S.phase !== 'lobby');
+}
+function renderBoard() {
+  $('#board').innerHTML = S.board.map(c => `<div class="cat">${esc(c.name)}</div>`).join('') +
+    [0,1,2,3,4].map(ri => S.board.map((c, ci) => { const k = c.clues[ri]; return `<button class="tile" type="button" data-ci="${ci}" data-ri="${ri}" ${k.used || S.phase !== 'board' ? 'disabled' : ''}>${k.used ? '' : '$' + k.val}</button>`; }).join('')).join('');
+  $('#rnd').textContent = S.round === 3 ? 'Final round' : S.round === 2 ? 'Double round' : S.round === 1 ? 'Round one' : 'Lobby';
+  $('#msg').textContent = S.phase === 'board' && S.control ? (S.msg || `${name(S.control)}, pick a clue on your phone: tap it or say "Category for 400"`) : '';
+  $('#joinpill').hidden = !code;
+}
+function podHTML(pid) {
+  const sc = S.scores[pid] || 0, lit = S.ans === pid && ['answer','judging','result'].includes(S.phase);
+  const tag = lit ? 'Answering' : S.control === pid && S.phase === 'board' ? 'Picks next' : S.tried.has(pid) && ['buzz','answer','result'].includes(S.phase) ? 'Locked out' : '';
+  return `<div class="pod${lit ? ' lit' : ''}${tag === 'Locked out' ? ' out' : ''}">${S.phase === 'lobby' ? `<button class="kick" data-kick="${esc(pid)}" aria-label="Remove ${esc(name(pid))}">✕</button>` : ''}<div class="nm">${esc(name(pid))}</div><div class="sc${sc < 0 ? ' neg' : ''}">${money(sc)}</div><div class="tag">${tag}</div></div>`;
+}
+function renderPods() { const h = S.order.map(podHTML).join(''); $('#pods').innerHTML = h; $('#ovpods').innerHTML = h; }
+function timer(ms, cb) {
+  clearTimeout(S.tid); S.timerMs = ms || 0; const b = $('#bar'); b.style.transition = 'none'; b.style.width = ms ? '100%' : '0'; void b.offsetWidth;
+  if (ms) { b.style.transition = `width ${ms}ms linear`; b.style.width = '0%'; S.tid = setTimeout(cb, ms); }
+}
+function ov(meta, q, st, ctrls, opt = {}) {
+  $('#ov').classList.add('on'); $('#meta').innerHTML = meta; $('#q').textContent = q; $('#st').textContent = st; $('#st').className = 'st' + (opt.hot ? ' hot' : '');
+  $('#ctrls').innerHTML = ctrls || ''; const a = $('#ans'); a.hidden = !opt.ans; a.textContent = opt.ans || '';
+  if (!opt.keepHeard) $('#heard').innerHTML = opt.heard || '';
+  renderPods(); pub();
+}
+function closeOv() { $('#ov').classList.remove('on'); timer(0); }
+function showLive() { if (S.phase === 'answer' && S.ans) { const t = S.live[S.ans]; $('#heard').innerHTML = t ? '<span class="mic"></span>“' + esc(t) + '”' : '<span class="mic"></span>Listening…'; } }
+const curClue = () => S.board[S.cur[0]].clues[S.cur[1]];
+const metaFor = () => { const c = S.board[S.cur[0]], k = curClue(); return `${esc(c.name)} · <b>${S.dd ? 'Daily Double · ' + money(S.wager) : '$' + k.val}</b>`; };
+const wagerMax = () => Math.max(S.scores[S.control] || 0, S.round === 1 ? 1000 : 2000);
+
+// ---------- categories before each round ----------
+const ALL = CATS.map((_, i) => i);
+function loadUsed() { try { return JSON.parse(localStorage.getItem('clueboard-used') || '[]'); } catch (e) { return []; } }
+function saveUsed(u) { try { localStorage.setItem('clueboard-used', JSON.stringify(u)); } catch (e) {} }
+function freshPool(ex) { const used = loadUsed(); const ok = ALL.filter(i => !ex.has(i) && !S.gameUsed.has(i)); const fresh = ok.filter(i => !used.includes(CATS[i][0])); return fresh.length ? fresh : ok; }
+function suggestCats(n) { const used = loadUsed(); let pool = ALL.filter(i => !S.gameUsed.has(i) && !used.includes(CATS[i][0])); if (pool.length < n) { saveUsed([]); pool = ALL.filter(i => !S.gameUsed.has(i)); } return shuffle(pool).slice(0, n); }
+function showPre() {
+  S.phase = 'pre'; S.pending = suggestCats(6); closeOv();
+  $('#preT').textContent = S.round === 2 ? 'Double round categories' : 'Round one categories';
+  $('#preP').textContent = (S.round === 2 ? 'Values are doubled and there are two Daily Doubles. ' + name(S.control) + ' picks first. ' : '') + 'Swap any category, or choose one from the list (' + CATS.length + ' in the library).';
+  renderPre(); $('#pre').hidden = false; renderBoard(); renderPods(); pub();
+}
+function renderPre() {
+  const sorted = ALL.slice().sort((a, b) => CATS[a][0].localeCompare(CATS[b][0]));
+  $('#preList').innerHTML = S.pending.map((ci, k) => `<div class="prow"><span class="pn">${k + 1}</span><select data-slot="${k}" aria-label="Category ${k + 1}">${sorted.map(i => `<option value="${i}"${i === ci ? ' selected' : ''}${i !== ci && (S.pending.includes(i) || S.gameUsed.has(i)) ? ' disabled' : ''}>${esc(CATS[i][0])}</option>`).join('')}</select><button class="ghost" type="button" data-swap="${k}">Swap</button></div>`).join('');
+}
+function buildRound(r) {
+  S.lastCat = null; const base = r === 1 ? 200 : 400;
+  const names = S.pending.map(i => CATS[i][0]); saveUsed(loadUsed().filter(n => !names.includes(n)).concat(names)); S.pending.forEach(i => S.gameUsed.add(i));
+  S.board = S.pending.map(i => { const [nm, cl] = CATS[i]; return {name: nm, clues: [0,1,2,3,4].map(t => { const opts = cl.filter((_, k) => k % 5 === t); const [q, a, alts] = opts[Math.floor(Math.random() * opts.length)]; return {q, a, alts, val: base * (t + 1), used: false, dd: false}; })}; });
+  const spots = shuffle(S.board.flatMap((c, ci) => c.clues.map((_, ri) => [ci, ri])).filter(([, ri]) => ri > 0));
+  const used = new Set(); let n = r === 1 ? 1 : 2; for (const [ci, ri] of spots) { if (n && !used.has(ci)) { S.board[ci].clues[ri].dd = true; used.add(ci); n--; } }
+}
+function startRound() { $('#pre').hidden = true; buildRound(S.round); S.phase = 'board'; S.msg = ''; renderBoard(); renderPods(); pub(); }
+
+// ---------- game flow ----------
+function startGame() {
+  S.rounds = +$('#len').value; S.read = $('#optRead').checked;
+  for (const p of S.order) S.scores[p] = 0; S.round = 1; S.gameUsed = new Set(); S.control = S.order[Math.floor(Math.random() * S.order.length)];
+  $('#lobby').hidden = true; showPre();
+}
+function pick(ci, ri) {
+  if (S.phase !== 'board') return; S.lastCat = ci; S.cur = [ci, ri]; S.tried = new Set(); S.ans = null; S.dd = curClue().dd; S.verdict = null; S.msg = '';
+  if (S.dd) { S.phase = 'wager'; snd('dd'); ov(metaFor(), 'Daily Double!', `${name(S.control)}, enter your wager on your phone ($5 to ${money(wagerMax())})`, `<input id="wag" type="number" min="5" max="${wagerMax()}" value="${Math.min(wagerMax(), 1000)}" aria-label="Wager" style="width:140px"><button class="ghost" data-act="lockwager" type="button">Enter wager here instead</button>`, {hot: true}); return; }
+  readClue();
+}
+function readClue() {
+  S.phase = 'reading'; const tok = ++S.token; const k = curClue();
+  ov(metaFor(), k.q, S.dd ? 'Reading the clue…' : 'Reading… buzzers open when the clue has been read', `<button class="ghost" data-act="skipread" type="button">Open buzzers now</button>`);
+  say(k.q).then(() => { if (S.token === tok && S.phase === 'reading') openBuzz(); });
+}
+function openBuzz() {
+  hush(); ++S.token; const k = curClue();
+  if (S.dd) { startAnswer(S.control, 15000); return; }
+  if (S.order.every(p => S.tried.has(p))) { reveal(); return; }
+  S.phase = 'buzz'; S.ans = null;
+  ov(metaFor(), k.q, 'Buzzers open! Hit BUZZ on your phone', `<button class="ghost" data-act="reveal" type="button">Nobody knows: reveal</button>`, {hot: true});
+  timer(8000, () => { snd('time'); reveal("Time's up!"); }); pub();
+}
+function buzz(p) {
+  if (S.phase === 'reading') { S.lock[p] = Date.now() + 600; return; }
+  if (S.phase !== 'buzz' || S.tried.has(p) || Date.now() < (S.lock[p] || 0)) return;
+  startAnswer(p, 10000);
+}
+function startAnswer(p, ms) {
+  S.phase = 'answer'; S.ans = p; snd('buzz'); const k = curClue();
+  set(path('live/' + p), '').catch(() => {});
+  ov(metaFor(), k.q, `${name(p)}, answer now!`, `<button class="ok" data-act="right" type="button">✓ Right</button><button class="no" data-act="wrong" type="button">✗ Wrong</button>`, {hot: true});
+  showLive(); timer(ms, () => finishAnswer(S.live[p] || '', undefined, true));
+}
+function finishAnswer(said, forced, timedOut) {
+  if (S.phase !== 'answer') return; timer(0); const p = S.ans, k = curClue();
+  const ok = forced !== undefined ? forced : matches(said, k.a, k.alts);
+  const v = S.dd ? S.wager : k.val, d = ok ? v : -v;
+  S.scores[p] = (S.scores[p] || 0) + d; S.last = {p, d, said: said || (timedOut ? '' : '')}; S.verdict = ok; if (ok) S.control = p;
+  snd(ok ? 'right' : 'wrong'); S.phase = 'result'; showResult();
+}
+function showResult() {
+  const {p, said, d} = S.last, ok = S.verdict, k = curClue();
+  const heard = `${esc(name(p))}: ${said ? '“' + esc(said) + '”' : '<i>no answer</i>'} → <span class="v ${ok ? 'y' : 'n'}">${ok ? 'Correct' : 'Incorrect'} (${d > 0 ? '+' : ''}${money(d)})</span>`;
+  ov(metaFor(), k.q, ok ? 'Nice!' : 'Not quite.', `<button class="ghost" data-act="overrule" type="button">Overrule: count it ${ok ? 'wrong' : 'right'}</button><button class="gold" data-act="cont" type="button">Continue</button>`, {heard});
+  clearTimeout(S.auto); S.auto = setTimeout(cont, 3500);
+}
+function overrule() { const {p, d} = S.last; S.scores[p] -= 2 * d; S.last.d = -d; S.verdict = !S.verdict; if (S.verdict) S.control = p; showResult(); }
+function cont() {
+  clearTimeout(S.auto); if (S.phase !== 'result') return; const p = S.last.p;
+  if (S.verdict || S.dd) { reveal(); return; }
+  S.tried.add(p); S.ans = null; openBuzz();
+}
+function reveal(note) {
+  hush(); ++S.token; clearTimeout(S.auto); timer(0); S.phase = 'reveal'; S.ans = null; const k = curClue(); k.used = true;
+  ov(metaFor(), k.q, note || '', `<button class="gold" data-act="board" type="button">Back to board</button>`, {ans: 'Answer: ' + k.a, keepHeard: S.verdict !== null});
+  S.auto = setTimeout(backToBoard, 4500);
+}
+function backToBoard() {
+  clearTimeout(S.auto); if (S.phase !== 'reveal') return; closeOv();
+  if (S.board.every(c => c.clues.every(k => k.used))) return nextRound();
+  S.phase = 'board'; S.msg = ''; renderBoard(); renderPods(); pub();
+}
+function nextRound() {
+  const total = S.rounds === 3 ? 2 : 1;
+  if (S.round < total) { S.round = 2; S.control = S.order.slice().sort((a, b) => (S.scores[a] || 0) - (S.scores[b] || 0))[0]; showPre(); return; }
+  if (S.rounds >= 2) return startFinal(); gameOver();
+}
+
+// ---------- final round ----------
+function startFinal() {
+  S.round = 3; S.board = []; S.cur = null; S.ans = null; S.tried = new Set(); renderBoard(); const f = shuffle(FINALS.slice())[0];
+  S.f = {cat: f[0], q: f[1], a: f[2], alts: f[3], wag: {}, wdone: new Set(), text: {}, done: new Set(), ok: {}};
+  S.phase = 'fwager'; finalWagerScreen();
+}
+function finalWagerScreen() {
+  const left = S.order.filter(p => !S.f.wdone.has(p));
+  ov('Final round · category', '“' + S.f.cat + '”', left.length ? 'Lock in your wager on your phone. Waiting for: ' + left.map(name).join(', ') : 'All wagers are in!', `<button class="ghost" data-act="fshow" type="button">${left.length ? 'Skip waiting & show clue' : 'Show the clue'}</button>`, {hot: true});
+  if (!left.length) setTimeout(() => { if (S.phase === 'fwager') fshow(); }, 1200);
+}
+function fshow() {
+  for (const p of S.order) if (!S.f.wdone.has(p)) S.f.wag[p] = 0;
+  S.phase = 'fread'; const tok = ++S.token;
+  ov('Final round · ' + esc(S.f.cat), S.f.q, 'Reading the final clue…', '<button class="ghost" data-act="fskip" type="button">Skip reading</button>');
+  say(S.f.q).then(() => { if (S.token === tok && S.phase === 'fread') fanswer(); });
+}
+function fanswer() {
+  hush(); ++S.token; S.phase = 'fanswer'; finalAnswerScreen(); timer(30000, finalReveal);
+}
+function finalAnswerScreen() {
+  const left = S.order.filter(p => !S.f.done.has(p));
+  ov('Final round · ' + esc(S.f.cat), S.f.q, left.length ? 'Answer on your phone. Waiting for: ' + left.map(name).join(', ') : 'All answers are in!', `<button class="ghost" data-act="freveal" type="button">Reveal now</button>`, {hot: true});
+  if (!left.length) setTimeout(finalReveal, 800);
+}
+function finalReveal() {
+  if (!['fanswer','freveal'].includes(S.phase)) return; timer(0); S.phase = 'freveal';
+  for (const p of S.order) if (S.f.ok[p] === undefined) S.f.ok[p] = matches(S.f.text[p] || '', S.f.a, S.f.alts);
+  const rows = S.order.map(p => `<div style="margin:6px 0">${esc(name(p))} wagered ${money(S.f.wag[p] || 0)}: ${S.f.text[p] ? '“' + esc(S.f.text[p]) + '”' : '<i>no answer</i>'} → <span class="v ${S.f.ok[p] ? 'y' : 'n'}">${S.f.ok[p] ? 'Correct' : 'Incorrect'}</span> <button class="ghost" data-act="fflip" data-p="${esc(p)}" type="button" style="min-height:34px;padding:2px 10px">Flip</button></div>`).join('');
+  ov('Final round · ' + esc(S.f.cat), S.f.q, '', `<button class="gold" data-act="fdone" type="button">Final scores</button>`, {ans: 'Answer: ' + S.f.a, heard: rows});
+}
+function gameOver() {
+  S.phase = 'over'; const rank = S.order.slice().sort((a, b) => (S.scores[b] || 0) - (S.scores[a] || 0));
+  const top = rank.length ? S.scores[rank[0]] || 0 : 0; const winners = rank.filter(p => (S.scores[p] || 0) === top);
+  ov('Game over', winners.length > 1 ? 'It\'s a tie!' : name(winners[0]) + ' wins!', rank.map((p, i) => `${i + 1}. ${name(p)} ${money(S.scores[p] || 0)}`).join('   ·   '), `<button class="gold" data-act="again" type="button">Play again (new categories)</button><button class="ghost" data-act="lobby" type="button">Back to lobby</button>`, {hot: true});
+  snd('dd');
+}
+
+// ---------- phone events ----------
+function handle(e) {
+  const p = e.pid; if (!p || !S.players[p]) return;
+  switch (e.type) {
+    case 'buzz': buzz(p); break;
+    case 'answer': {
+      const text = String(e.text || '').slice(0, 200);
+      if (S.phase === 'answer' && p === S.ans) finishAnswer(text);
+      else if (['fanswer','fread'].includes(S.phase) && !S.f.done.has(p)) { S.f.text[p] = text; S.f.done.add(p); if (S.phase === 'fanswer') finalAnswerScreen(); else pub(); }
+      break;
+    }
+    case 'pick': {
+      if (S.phase !== 'board' || p !== S.control) return;
+      if (Number.isInteger(e.ci) && Number.isInteger(e.ri)) { const k = S.board[e.ci] && S.board[e.ci].clues[e.ri]; if (k && !k.used) flashPick(e.ci, e.ri); }
+      else if (e.text) { const r = parsePick(String(e.text)); if (r.err) { S.msg = `${name(p)} said “${String(e.text).slice(0, 80)}”: ${r.err}`; renderBoard(); pub(); } else flashPick(r.ci, r.ri); }
+      break;
+    }
+    case 'wager': {
+      const v = Math.round(+e.value || 0);
+      if (S.phase === 'wager' && p === S.control) { S.wager = Math.max(5, Math.min(wagerMax(), v)); readClue(); }
+      else if (S.phase === 'fwager' && !S.f.wdone.has(p)) { S.f.wag[p] = Math.max(0, Math.min(Math.max(0, S.scores[p] || 0), v)); S.f.wdone.add(p); finalWagerScreen(); }
+      break;
+    }
+  }
+}
+function flashPick(ci, ri) {
+  const b = document.querySelector(`.tile[data-ci="${ci}"][data-ri="${ri}"]`); if (b) b.classList.add('sel');
+  S.msg = `${name(S.control)}: ${S.board[ci].name} for $${S.board[ci].clues[ri].val}`; $('#msg').textContent = S.msg;
+  setTimeout(() => { if (S.phase === 'board') pick(ci, ri); }, 700);
+}
+
+// ---------- host controls ----------
+$('#board').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t && !t.disabled) flashPick(+t.dataset.ci, +t.dataset.ri); });
+$('#pods').addEventListener('click', e => { const b = e.target.closest('[data-kick]'); if (b) remove(path('players/' + b.dataset.kick)).catch(() => {}); });
+$('#ctrls').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b) act(b.dataset.act, b.dataset.p); });
+$('#preList').addEventListener('change', e => { const s = e.target.closest('select[data-slot]'); if (s) { S.pending[+s.dataset.slot] = +s.value; renderPre(); } });
+$('#preList').addEventListener('click', e => { const b = e.target.closest('[data-swap]'); if (!b) return; const k = +b.dataset.swap; const pool = freshPool(new Set(S.pending)); if (pool.length) { S.pending[k] = pool[Math.floor(Math.random() * pool.length)]; renderPre(); } });
+$('#preShuf').addEventListener('click', () => { S.pending = []; for (let k = 0; k < 6; k++) { const p = freshPool(new Set(S.pending)); S.pending.push(p[Math.floor(Math.random() * p.length)]); } renderPre(); });
+$('#preGo').addEventListener('click', startRound);
+$('#startBtn').addEventListener('click', () => { snd('join'); startGame(); });
+$('#resumeBtn').addEventListener('click', () => { $('#lobby').hidden = true; });
+$('#lobbyBtn').addEventListener('click', () => { renderLobby(); $('#lobby').hidden = false; });
+$('#newRoomBtn').addEventListener('click', () => { if (db) { S.round = 0; S.phase = 'lobby'; S.board = []; closeOv(); renderBoard(); openRoom(true); } });
+function act(a, p) {
+  switch (a) {
+    case 'lockwager': { const el = $('#wag'); S.wager = Math.max(5, Math.min(wagerMax(), Math.round(+el.value || 0))); readClue(); break; }
+    case 'skipread': openBuzz(); break;
+    case 'reveal': reveal(); break;
+    case 'right': finishAnswer(S.live[S.ans] || '', true); break;
+    case 'wrong': finishAnswer(S.live[S.ans] || '', false); break;
+    case 'overrule': overrule(); break;
+    case 'cont': cont(); break;
+    case 'board': backToBoard(); break;
+    case 'fshow': fshow(); break;
+    case 'fskip': fanswer(); break;
+    case 'freveal': finalReveal(); break;
+    case 'fflip': S.f.ok[p] = !S.f.ok[p]; finalReveal(); break;
+    case 'fdone': for (const q of S.order) S.scores[q] = (S.scores[q] || 0) + (S.f.ok[q] ? (S.f.wag[q] || 0) : -(S.f.wag[q] || 0)); gameOver(); break;
+    case 'again': for (const q of S.order) S.scores[q] = 0; S.round = 1; S.gameUsed = new Set(); S.f = null; showPre(); break;
+    case 'lobby': closeOv(); S.phase = 'lobby'; S.round = 0; S.board = []; S.f = null; renderBoard(); renderPods(); renderLobby(); $('#lobby').hidden = false; pub(); break;
+  }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.matches('input,select,textarea')) { if (S.phase === 'result') cont(); else if (S.phase === 'reveal') backToBoard(); } });
+
+// ---------- start ----------
+renderBoard(); renderPods();
+if (!firebaseConfig) { $('#lobby').hidden = true; $('#nocfg').hidden = false; }
+else {
+  try { db = getDatabase(initializeApp(firebaseConfig)); openRoom(false); }
+  catch (err) { $('#lobby').hidden = true; $('#nocfg').hidden = false; $('#nocfg p').textContent = 'Could not connect to Firebase: ' + err.message; }
+}

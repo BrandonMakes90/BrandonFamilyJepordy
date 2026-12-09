@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a17a8">
+<title>Clue Board · Buzzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none}
+.wrap{max-width:520px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px;min-height:100dvh}
+.head{display:flex;align-items:center;gap:10px}
+.head .brand{font-size:24px}.head .sp{flex:1}
+.me{text-align:right;line-height:1.1}.me .nm{font:700 16px Oswald,sans-serif;text-transform:uppercase}.me .sc{font:700 26px Oswald,sans-serif;color:var(--gold)}.me .sc.neg{color:var(--red)}
+label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
+.status{font:700 clamp(22px,6vw,30px)/1.15 Oswald,sans-serif;text-align:center;text-transform:uppercase;text-wrap:balance}
+.sub{color:var(--mute);text-align:center;min-height:1.4em}
+.clue{background:var(--tile);border-radius:14px;padding:14px;font:700 17px/1.35 Georgia,serif;text-transform:uppercase;text-align:center;box-shadow:inset 0 0 0 2px #ffffff22}
+.clue .m{display:block;font:500 13px Oswald,sans-serif;color:var(--mute);margin-bottom:6px}
+.buzz{width:min(78vw,340px);aspect-ratio:1;border-radius:50%;margin:8px auto;display:grid;place-items:center;font:700 clamp(40px,13vw,64px)/1 Oswald,sans-serif;color:#2a0003;background:radial-gradient(circle at 35% 30%,#ff9a9d,var(--red) 55%,#a3121a);box-shadow:0 14px 0 #6b0a10,0 20px 40px #000a;border:0;transition:transform .05s,box-shadow .05s}
+.buzz:active:not(:disabled){transform:translateY(10px);box-shadow:0 4px 0 #6b0a10,0 8px 20px #000a}
+.buzz:disabled{filter:grayscale(.8) brightness(.6)}
+.big{width:100%;min-height:64px;font-size:20px;border-radius:14px}
+.heard{min-height:1.6em;text-align:center;font-size:19px}
+.row{display:flex;gap:10px}.row input{flex:1}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gcat{background:#00052e;border:2px solid #2a37a8;border-radius:12px;padding:8px}
+.gcat b{display:block;font:700 14px/1.15 Oswald,sans-serif;text-transform:uppercase;margin-bottom:6px;min-height:2.3em}
+.gcat .vals{display:flex;flex-wrap:wrap;gap:6px}
+.gcat button{min-height:40px;padding:4px 10px;background:var(--tile2);color:var(--gold);font:700 16px Oswald,sans-serif}
+.res{font:700 28px Oswald,sans-serif;text-align:center}.res.y{color:var(--green)}.res.n{color:var(--red)}
+.bar{height:8px;background:#00042e;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ff9a3d)}
+.foot{margin-top:auto;color:var(--mute);font-size:13px;text-align:center}
+.lb{display:grid;gap:6px}.lb div{display:flex;justify-content:space-between;background:#00052e;border-radius:10px;padding:8px 12px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><div class="brand">CLUE BOARD</div><div class="sp"></div><div class="me" id="me" hidden><div class="nm" id="myName"></div><div class="sc" id="myScore">$0</div></div></div>
+
+  <form class="card" id="joinForm">
+    <h2>Join the game</h2>
+    <p>Enter the room code shown on the TV and your name.</p>
+    <label class="f">Room code<input id="roomIn" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-weight:700"></label>
+    <label class="f">Your name<input id="nameIn" maxlength="18" autocomplete="nickname"></label>
+    <button class="gold big" type="submit">Join</button>
+    <p class="sub" id="joinMsg" style="margin-top:10px"></p>
+  </form>
+
+  <section id="game" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="status" id="status">You're in!</div>
+    <div class="sub" id="sub"></div>
+    <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+    <div class="clue" id="clue" hidden></div>
+    <div id="area"></div>
+  </section>
+
+  <div class="foot" id="foot">Tip: allow the microphone when asked so you can answer by voice.</div>
+</div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, set, push, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString();
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let db = null, code = '', pid = '', myName = '', st = null, score = 0, unsub = [];
+let rec = null, recText = '', recFor = null, liveT = 0, sent = {}, lastSeq = -1, timerStart = 0;
+
+// ---------- setup ----------
+const qs = new URLSearchParams(location.search);
+try { $('#nameIn').value = localStorage.getItem('clueboard-name') || ''; } catch (e) {}
+$('#roomIn').value = (qs.get('room') || '').toUpperCase();
+if (!firebaseConfig) { $('#joinMsg').textContent = 'The host hasn\'t finished setting up Firebase yet.'; }
+else db = getDatabase(initializeApp(firebaseConfig));
+
+$('#joinForm').addEventListener('submit', e => { e.preventDefault(); join(false); });
+async function join(auto) {
+  if (!db) return;
+  code = $('#roomIn').value.trim().toUpperCase(); myName = $('#nameIn').value.trim().slice(0, 18);
+  if (code.length !== 4 || !myName) { $('#joinMsg').textContent = 'Enter the 4-letter room code and your name.'; return; }
+  try { localStorage.setItem('clueboard-name', myName); pid = localStorage.getItem('clueboard-pid-' + code) || ''; } catch (e) {}
+  if (!pid) { pid = 'p' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('clueboard-pid-' + code, pid); } catch (e) {} }
+  if (!auto) primeMic();
+  try { await set(ref(db, `rooms/${code}/players/${pid}`), {name: myName, joined: serverTimestamp()}); }
+  catch (err) { $('#joinMsg').textContent = 'Couldn\'t join: ' + err.message; return; }
+  history.replaceState(null, '', '?room=' + code);
+  $('#joinForm').hidden = true; $('#game').hidden = false; $('#me').hidden = false; $('#myName').textContent = myName;
+  listen();
+}
+function primeMic() { // ask for mic permission early, from the Join tap
+  if (!SR) { $('#foot').textContent = 'Voice answers aren\'t supported in this browser. You can type answers instead.'; return; }
+  try { const r = new SR(); r.lang = 'en-US'; r.onerror = () => {}; r.onend = () => {}; r.start(); setTimeout(() => { try { r.abort(); } catch (e) {} }, 400); } catch (e) {}
+}
+function listen() {
+  unsub.forEach(u => u()); unsub = [];
+  unsub.push(onValue(ref(db, `rooms/${code}/state`), s => { st = s.val(); render(); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/scores/${pid}`), s => { score = s.val() || 0; const el = $('#myScore'); el.textContent = money(score); el.className = 'sc' + (score < 0 ? ' neg' : ''); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/players/${pid}`), s => {
+    if (!s.exists() && pid) { // removed by host or room reset
+      $('#game').hidden = true; $('#joinForm').hidden = false; $('#joinMsg').textContent = 'You were removed from the room. Join again to rejoin.';
+    }
+  }));
+}
+const send = (type, data = {}) => push(ref(db, `rooms/${code}/events`), {pid, type, t: serverTimestamp(), ...data}).catch(() => {});
+const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+
+// ---------- speech ----------
+function startRec(purpose) {
+  stopRec(true); recText = ''; recFor = purpose; if (!SR) { render(); return false; }
+  try {
+    const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    let fin = '';
+    r.onresult = ev => { let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; } recText = (fin + ' ' + interim).trim(); showHeard(); pushLive(); };
+    r.onerror = () => {};
+    r.onend = () => { if (rec !== r) return; rec = null; const text = recText.trim(); const p = recFor; recFor = null; finishSpeech(p, text); };
+    rec = r; r.start(); showHeard(); return true;
+  } catch (e) { rec = null; return false; }
+}
+function stopRec(silent) { if (rec) { const r = rec; if (silent) { rec = null; recFor = null; try { r.abort(); } catch (e) {} } else { try { r.stop(); } catch (e) {} } } }
+function pushLive() { const now = Date.now(); if (recFor !== 'answer' || now - liveT < 200) return; liveT = now; set(ref(db, `rooms/${code}/live/${pid}`), recText).catch(() => {}); }
+function finishSpeech(purpose, text) {
+  if (!text) { showHeard(); render(); return; }
+  if (purpose === 'answer') { set(ref(db, `rooms/${code}/live/${pid}`), text).catch(() => {}); if (st && st.phase === 'answer' && st.answerer === pid) { sent.answer = st.seq; send('answer', {text}); } }
+  else if (purpose === 'final') { sent.final = true; send('answer', {text}); }
+  else if (purpose === 'pick') send('pick', {text});
+  render();
+}
+function showHeard() { const h = $('#heard'); if (h) h.innerHTML = (rec ? '<span class="mic"></span>' : '') + (recText ? '“' + esc(recText) + '”' : (rec ? 'Listening…' : '')); }
+const typed = (ph, btn) => `<div class="row"><input id="typed" placeholder="${ph}" autocomplete="off" enterkeyhint="send"><button class="gold" type="button" data-act="${btn}">Send</button></div>`;
+
+// ---------- render ----------
+function bar(ms) { const w = $('#barWrap'), b = $('#bar'); if (!ms) { w.hidden = true; return; } w.hidden = false; b.style.transition = 'none'; b.style.width = '100%'; void b.offsetWidth; b.style.transition = `width ${ms}ms linear`; b.style.width = '0%'; }
+function render() {
+  if (!st) { $('#status').textContent = 'Waiting for the host…'; $('#sub').textContent = 'Room ' + code; $('#area').innerHTML = ''; $('#clue').hidden = true; return; }
+  const fresh = st.seq !== lastSeq; lastSeq = st.seq;
+  if (fresh) bar(st.timerMs);
+  const nm = p => (st.names && st.names[p]) || 'Someone';
+  const ph = st.phase, me = pid, A = $('#area');
+  // drop a recording if someone else won the buzz
+  if (rec && recFor === 'answer' && ph === 'answer' && st.answerer !== me) stopRec(true);
+  if (rec && recFor === 'answer' && !['buzz','answer','reading'].includes(ph)) stopRec(true);
+  const clueEl = $('#clue');
+  if (st.clue) { clueEl.hidden = false; clueEl.innerHTML = `<span class="m">${esc(st.cat || '')} · ${st.dd ? 'Daily Double ' : ''}${money(st.val || 0)}</span>${esc(st.clue)}`; }
+  else if (st.fin && st.fin.q) { clueEl.hidden = false; clueEl.innerHTML = `<span class="m">Final · ${esc(st.fin.cat)}</span>${esc(st.fin.q)}`; }
+  else clueEl.hidden = true;
+  const S = (a, b) => { $('#status').textContent = a; $('#sub').textContent = b || ''; };
+  const tried = (st.tried || []).includes(me);
+  if (ph === 'lobby' || ph === 'pre') { S('You\'re in!', ph === 'pre' ? 'The host is choosing categories…' : 'Waiting for the host to start the game.'); A.innerHTML = ''; }
+  else if (ph === 'board') {
+    if (st.control === me) {
+      S('Your pick!', st.msg || 'Tap a clue, or say something like "Science for 400".');
+      A.innerHTML = `<button class="gold big" type="button" data-act="sayPick">${rec && recFor === 'pick' ? 'Listening… tap to stop' : '🎤 Say your pick'}</button><div class="heard" id="heard"></div><div class="grid">${(st.board || []).map((c, ci) => `<div class="gcat"><b>${esc(c.n)}</b><div class="vals">${c.v.map((v, ri) => v ? `<button type="button" data-ci="${ci}" data-ri="${ri}">$${v}</button>` : '').join('')}</div></div>`).join('')}</div>`;
+      showHeard();
+    } else { S(nm(st.control) + ' is picking', 'Get ready to buzz!'); A.innerHTML = ''; }
+  }
+  else if (ph === 'wager') {
+    if (st.control === me && sent.wager !== st.seq) { S('Daily Double!', `Wager $5 to ${money(st.wagerMax)}`); A.innerHTML = `<div class="row"><input id="wager" type="number" inputmode="numeric" min="5" max="${st.wagerMax}" value="${Math.min(st.wagerMax, 1000)}"><button class="gold" type="button" data-act="wager">Lock wager</button></div>`; }
+    else { S('Daily Double!', st.control === me ? 'Wager locked.' : nm(st.control) + ' is making a wager.'); A.innerHTML = ''; }
+  }
+  else if (ph === 'reading' || ph === 'buzz') {
+    const open = ph === 'buzz' && !tried;
+    S(ph === 'reading' ? 'Listen to the clue…' : tried ? 'You\'re locked out' : 'BUZZ IN!', ph === 'reading' ? 'Buzzing early locks you out for a moment.' : '');
+    A.innerHTML = `<button class="buzz" type="button" id="buzzBtn" ${tried || st.dd ? 'disabled' : ''}>BUZZ</button>`;
+    if (open) vibrate(30);
+  }
+  else if (ph === 'answer') {
+    if (st.answerer === me) {
+      S('Answer now!', SR ? (rec ? 'Speak your answer…' : 'Tap the mic and speak, or type it.') : 'Type your answer.');
+      if (sent.answer === st.seq) { A.innerHTML = `<div class="heard">“${esc(recText)}”</div><div class="sub">Sent! Waiting for the judge…</div>`; }
+      else A.innerHTML = `${SR ? `<button class="gold big" type="button" data-act="${rec ? 'doneSpeak' : 'speakAnswer'}">${rec ? 'Done' : '🎤 Tap to speak'}</button>` : ''}<div class="heard" id="heard"></div>${typed('Or type your answer', 'sendAnswer')}`;
+      showHeard();
+    } else { S(nm(st.answerer) + ' is answering', ''); A.innerHTML = `<button class="buzz" type="button" disabled>BUZZ</button>`; }
+  }
+  else if (ph === 'result' && st.verdict) {
+    const v = st.verdict; S(v.pid === me ? (v.ok ? 'Correct!' : 'Not quite') : nm(v.pid) + (v.ok ? ' got it' : ' missed'), v.said ? '“' + v.said + '”' : '');
+    A.innerHTML = `<div class="res ${v.ok ? 'y' : 'n'}">${v.ok ? '✓' : '✗'}</div>`; if (v.pid === me) vibrate(v.ok ? [40, 60, 40] : 200);
+  }
+  else if (ph === 'reveal') { S('The answer', st.answer || ''); A.innerHTML = ''; }
+  else if (ph === 'fwager') {
+    const max = st.fin && st.fin.max ? st.fin.max[me] || 0 : 0;
+    if ((st.fin.wagered || []).includes(me)) { S('Wager locked', 'Final category: ' + st.fin.cat); A.innerHTML = ''; }
+    else { S('Final round', 'Category: ' + st.fin.cat + `. Wager $0 to ${money(max)}`); A.innerHTML = `<div class="row"><input id="wager" type="number" inputmode="numeric" min="0" max="${max}" value="0"><button class="gold" type="button" data-act="fwager">Lock wager</button></div>`; }
+  }
+  else if (ph === 'fread') { S('Final round', 'Listen to the clue…'); A.innerHTML = ''; }
+  else if (ph === 'fanswer') {
+    if ((st.fin.answered || []).includes(me) || sent.final) { S('Answer locked', 'Waiting for everyone else…'); A.innerHTML = ''; }
+    else { S('Final answer', SR ? 'Tap the mic and speak, or type it.' : 'Type your answer.'); A.innerHTML = `${SR ? `<button class="gold big" type="button" data-act="${rec ? 'doneSpeak' : 'speakFinal'}">${rec ? 'Done' : '🎤 Tap to speak'}</button>` : ''}<div class="heard" id="heard"></div>${typed('Or type your answer', 'sendFinal')}`; showHeard(); }
+  }
+  else if (ph === 'freveal') { S('The answer', st.answer || ''); A.innerHTML = ''; }
+  else if (ph === 'over') {
+    S('Game over', ''); A.innerHTML = '<div class="lb" id="lb"></div>';
+    onValue(ref(db, `rooms/${code}/scores`), s => { const v = s.val() || {}; const lb = $('#lb'); if (lb) lb.innerHTML = Object.keys(st.names || {}).sort((a, b) => (v[b] || 0) - (v[a] || 0)).map((p, i) => `<div><span>${i + 1}. ${esc(nm(p))}${p === me ? ' (you)' : ''}</span><span>${money(v[p] || 0)}</span></div>`).join(''); }, {onlyOnce: true});
+  }
+  if (['fwager','fread'].includes(ph) === false && ph !== 'fanswer') sent.final = false;
+}
+
+// ---------- input ----------
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('#buzzBtn'); if (!b || b.disabled || !st) return;
+  e.preventDefault(); vibrate(60);
+  if (st.phase === 'buzz') { send('buzz'); startRec('answer'); b.disabled = true; b.textContent = '…'; }
+  else if (st.phase === 'reading') { send('buzz'); b.textContent = 'TOO EARLY'; setTimeout(() => { const x = $('#buzzBtn'); if (x) x.textContent = 'BUZZ'; }, 600); }
+});
+$('#area').addEventListener('click', e => {
+  const t = e.target.closest('[data-ci]'); if (t) { send('pick', {ci: +t.dataset.ci, ri: +t.dataset.ri}); vibrate(30); return; }
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const typedVal = () => (($('#typed') || {}).value || '').trim();
+  switch (b.dataset.act) {
+    case 'sayPick': if (rec && recFor === 'pick') stopRec(false); else { startRec('pick'); render(); } break;
+    case 'speakAnswer': startRec('answer'); render(); break;
+    case 'speakFinal': startRec('final'); render(); break;
+    case 'doneSpeak': stopRec(false); break;
+    case 'sendAnswer': { const t = typedVal(); if (!t) return; stopRec(true); recText = t; sent.answer = st.seq; send('answer', {text: t}); render(); break; }
+    case 'sendFinal': { const t = typedVal(); if (!t) return; stopRec(true); sent.final = true; send('answer', {text: t}); render(); break; }
+    case 'wager': { const v = Math.round(+($('#wager').value) || 0); sent.wager = st.seq; send('wager', {value: v}); render(); break; }
+    case 'fwager': { const v = Math.round(+($('#wager').value) || 0); send('wager', {value: v}); $('#area').innerHTML = '<div class="sub">Wager sent…</div>'; break; }
+  }
+});
+$('#area').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'typed') { e.preventDefault(); const b = $('[data-act="sendAnswer"],[data-act="sendFinal"]'); if (b) b.click(); } });
+try { // quietly rejoin after a reload or phone sleep
+  const r = $('#roomIn').value, n = $('#nameIn').value;
+  if (db && r && n && localStorage.getItem('clueboard-pid-' + r)) join(true); else if (r) $('#nameIn').focus();
+} catch (e) {}
+</script>
+</body>
+</html>

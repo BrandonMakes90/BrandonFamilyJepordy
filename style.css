@@ -1,0 +1,19 @@
+/* Clue Board shared styles: TV-blue game-show board, gold values */
+:root{color-scheme:dark;--bg:#020726;--gap:#01031a;--tile:#0a17a8;--tile2:#1226d6;--gold:#ffcc3d;--ink:#fff;--mute:#b9c1ff;--red:#ff5d62;--green:#3ee08f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#0c1a8f 0%,var(--bg) 60%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;overflow-x:clip}
+button,input,select{font:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:2px solid transparent;padding:8px 16px;font-weight:700;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.gold{background:var(--gold);color:#1a1300}.ghost{background:transparent;color:var(--ink);border-color:#ffffff55}
+.ok{background:var(--green);color:#002814}.no{background:var(--red);color:#2a0003}
+input,select{min-height:44px;font-size:16px;border-radius:10px;border:2px solid #ffffff44;background:#00052e;color:#fff;padding:8px 12px}
+.brand{font:700 clamp(24px,3.4vw,38px)/1 Oswald,Impact,sans-serif;color:var(--gold);letter-spacing:.02em;text-shadow:3px 3px 0 #000}
+.mic{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--red);margin-right:8px;vertical-align:middle;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.card{background:linear-gradient(180deg,#0d1aa0,#071070);border:3px solid var(--gold);border-radius:18px;padding:clamp(18px,3vw,32px);box-shadow:0 30px 80px #000a}
+.card h2{font:700 clamp(26px,4vw,40px)/1.05 Oswald,sans-serif;margin:0 0 8px;color:var(--gold);text-shadow:3px 3px 0 #000}
+.card p{margin:0 0 14px;color:var(--mute)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
