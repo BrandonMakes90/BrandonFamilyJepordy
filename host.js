@@ -69,7 +69,7 @@ function say(text) {
 }
 
 // ---------- state ----------
-const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0};
+const S = {phase:'lobby', players:{}, scores:{}, order:[], rounds:3, round:0, board:[], control:null, cur:null, tried:new Set(), lock:{}, ans:null, dd:false, wager:0, verdict:null, last:null, read:true, tid:0, auto:0, token:0, f:null, gameUsed:new Set(), pending:[], lastCat:null, live:{}, msg:'', seq:0, timerMs:0, log:[], logId:0};
 let db = null, code = null, R = null, unsub = [];
 
 // ---------- Firebase room ----------
@@ -222,16 +222,37 @@ function finishAnswer(said, forced, timedOut) {
   if (S.phase !== 'answer') return; timer(0); const p = S.ans, k = curClue();
   const ok = forced !== undefined ? forced : matches(said, k.a, k.alts);
   const v = S.dd ? S.wager : k.val, d = ok ? v : -v;
-  S.scores[p] = (S.scores[p] || 0) + d; S.last = {p, d, said: said || (timedOut ? '' : '')}; S.verdict = ok; if (ok) S.control = p;
+  S.scores[p] = (S.scores[p] || 0) + d; S.last = logEntry(p, d, ok, said || '', S.board[S.cur[0]].name + ' · ' + (S.dd ? 'Daily Double' : '$' + k.val), k.a); S.verdict = ok; if (ok) S.control = p;
   snd(ok ? 'right' : 'wrong'); S.phase = 'result'; showResult();
 }
 function showResult() {
   const {p, said, d} = S.last, ok = S.verdict, k = curClue();
   const heard = `${esc(name(p))}: ${said ? '“' + esc(said) + '”' : '<i>no answer</i>'} → <span class="v ${ok ? 'y' : 'n'}">${ok ? 'Correct' : 'Incorrect'} (${d > 0 ? '+' : ''}${money(d)})</span>`;
   ov(metaFor(), k.q, ok ? 'Nice!' : 'Not quite.', `<button class="ghost" data-act="overrule" type="button">Overrule: count it ${ok ? 'wrong' : 'right'}</button><button class="gold" data-act="cont" type="button">Continue</button>`, {heard});
-  clearTimeout(S.auto); S.auto = setTimeout(cont, 3500);
+  clearTimeout(S.auto); if ($('#scorePanel').hidden) S.auto = setTimeout(cont, 3500);
 }
-function overrule() { const {p, d} = S.last; S.scores[p] -= 2 * d; S.last.d = -d; S.verdict = !S.verdict; if (S.verdict) S.control = p; showResult(); }
+function overrule() { flip(S.last); }
+function logEntry(p, d, ok, said, label, ans, manual) { const e = {id: ++S.logId, p, d, ok, said, label, ans, manual: !!manual}; S.log.unshift(e); if (S.log.length > 60) S.log.length = 60; return e; }
+function flip(e) {
+  if (!e || e.manual) return; S.scores[e.p] = (S.scores[e.p] || 0) - 2 * e.d; e.d = -e.d; e.ok = !e.ok;
+  if (e === S.last && S.phase === 'result') { S.verdict = e.ok; if (e.ok) S.control = e.p; showResult(); }
+  if (e.final && S.phase === 'over') { gameOver(); }
+  renderPods(); pub(); if (!$('#scorePanel').hidden) renderScores();
+}
+function adjust(p, sign) {
+  const amt = Math.abs(Math.round(+$('#adjAmt').value || 0)); if (!amt) return;
+  S.scores[p] = (S.scores[p] || 0) + sign * amt; logEntry(p, sign * amt, sign > 0, '', 'Manual adjustment', '', true);
+  renderPods(); pub(); renderScores();
+}
+function renderScores() {
+  $('#srows').innerHTML = S.order.length ? S.order.map(p => { const sc = S.scores[p] || 0; return `<div class="srow"><div class="n">${esc(name(p))}</div><div class="s${sc < 0 ? ' neg' : ''}">${money(sc)}</div><button class="no" type="button" data-adj="-1" data-p="${esc(p)}" aria-label="Subtract from ${esc(name(p))}">−</button><button class="ok" type="button" data-adj="1" data-p="${esc(p)}" aria-label="Add to ${esc(name(p))}">+</button></div>`; }).join('') : '<p>No players yet.</p>';
+  $('#slog').innerHTML = S.log.length ? S.log.map(e => `<div class="lrow"><div class="t"><small>${esc(e.label)}</small><br><b>${esc(name(e.p))}</b> ${e.manual ? '' : (e.said ? '“' + esc(e.said) + '”' : '<i>no answer</i>') + ' '}→ <span class="v ${e.d >= 0 ? 'y' : 'n'}">${e.manual ? '' : (e.ok ? 'Correct ' : 'Incorrect ')}(${e.d > 0 ? '+' : ''}${money(e.d)})</span>${e.ans ? `<br><small>Answer: ${esc(e.ans)}</small>` : ''}</div>${e.manual ? '' : `<button class="ghost" type="button" data-flip="${e.id}">Flip</button>`}</div>`).join('') : '<p>No answers yet.</p>';
+}
+function openScores() { clearTimeout(S.auto); renderScores(); $('#scorePanel').hidden = false; }
+function closeScores() {
+  $('#scorePanel').hidden = true;
+  if (S.phase === 'result') S.auto = setTimeout(cont, 2500); else if (S.phase === 'reveal') S.auto = setTimeout(backToBoard, 2500);
+}
 function cont() {
   clearTimeout(S.auto); if (S.phase !== 'result') return; const p = S.last.p;
   if (S.verdict || S.dd) { reveal(); return; }
@@ -239,8 +260,8 @@ function cont() {
 }
 function reveal(note) {
   hush(); ++S.token; clearTimeout(S.auto); timer(0); S.phase = 'reveal'; S.ans = null; const k = curClue(); k.used = true;
-  ov(metaFor(), k.q, note || '', `<button class="gold" data-act="board" type="button">Back to board</button>`, {ans: 'Answer: ' + k.a, keepHeard: S.verdict !== null});
-  S.auto = setTimeout(backToBoard, 4500);
+  ov(metaFor(), k.q, note || '', `<button class="ghost" data-act="scores" type="button">Fix a score</button><button class="gold" data-act="board" type="button">Back to board</button>`, {ans: 'Answer: ' + k.a, keepHeard: S.verdict !== null});
+  if ($('#scorePanel').hidden) S.auto = setTimeout(backToBoard, 4500);
 }
 function backToBoard() {
   clearTimeout(S.auto); if (S.phase !== 'reveal') return; closeOv();
@@ -287,7 +308,7 @@ function finalReveal() {
 function gameOver() {
   S.phase = 'over'; const rank = S.order.slice().sort((a, b) => (S.scores[b] || 0) - (S.scores[a] || 0));
   const top = rank.length ? S.scores[rank[0]] || 0 : 0; const winners = rank.filter(p => (S.scores[p] || 0) === top);
-  ov('Game over', winners.length > 1 ? 'It\'s a tie!' : name(winners[0]) + ' wins!', rank.map((p, i) => `${i + 1}. ${name(p)} ${money(S.scores[p] || 0)}`).join('   ·   '), `<button class="gold" data-act="again" type="button">Play again (new categories)</button><button class="ghost" data-act="lobby" type="button">Back to lobby</button>`, {hot: true});
+  ov('Game over', winners.length > 1 ? 'It\'s a tie!' : name(winners[0]) + ' wins!', rank.map((p, i) => `${i + 1}. ${name(p)} ${money(S.scores[p] || 0)}`).join('   ·   '), `<button class="ghost" data-act="scores" type="button">Fix a score</button><button class="gold" data-act="again" type="button">Play again (new categories)</button><button class="ghost" data-act="lobby" type="button">Back to lobby</button>`, {hot: true});
   snd('dd');
 }
 
@@ -332,6 +353,11 @@ $('#preShuf').addEventListener('click', () => { S.pending = []; for (let k = 0; 
 $('#preGo').addEventListener('click', startRound);
 $('#startBtn').addEventListener('click', () => { snd('join'); startGame(); });
 $('#resumeBtn').addEventListener('click', () => { $('#lobby').hidden = true; });
+$('#scoresBtn').addEventListener('click', openScores);
+$('#scoresDone').addEventListener('click', closeScores);
+$('#srows').addEventListener('click', e => { const b = e.target.closest('[data-adj]'); if (b) adjust(b.dataset.p, +b.dataset.adj); });
+$('#slog').addEventListener('click', e => { const b = e.target.closest('[data-flip]'); if (b) flip(S.log.find(x => x.id === +b.dataset.flip)); });
+$('#pods').addEventListener('dblclick', openScores);
 $('#lobbyBtn').addEventListener('click', () => { renderLobby(); $('#lobby').hidden = false; });
 $('#newRoomBtn').addEventListener('click', () => { if (db) { S.round = 0; S.phase = 'lobby'; S.board = []; closeOv(); renderBoard(); openRoom(true); } });
 function act(a, p) {
@@ -342,14 +368,15 @@ function act(a, p) {
     case 'right': finishAnswer(S.live[S.ans] || '', true); break;
     case 'wrong': finishAnswer(S.live[S.ans] || '', false); break;
     case 'overrule': overrule(); break;
+    case 'scores': openScores(); break;
     case 'cont': cont(); break;
     case 'board': backToBoard(); break;
     case 'fshow': fshow(); break;
     case 'fskip': fanswer(); break;
     case 'freveal': finalReveal(); break;
     case 'fflip': S.f.ok[p] = !S.f.ok[p]; finalReveal(); break;
-    case 'fdone': for (const q of S.order) S.scores[q] = (S.scores[q] || 0) + (S.f.ok[q] ? (S.f.wag[q] || 0) : -(S.f.wag[q] || 0)); gameOver(); break;
-    case 'again': for (const q of S.order) S.scores[q] = 0; S.round = 1; S.gameUsed = new Set(); S.f = null; showPre(); break;
+    case 'fdone': for (const q of S.order) { const d = S.f.ok[q] ? (S.f.wag[q] || 0) : -(S.f.wag[q] || 0); S.scores[q] = (S.scores[q] || 0) + d; const e = logEntry(q, d, !!S.f.ok[q], S.f.text[q] || '', 'Final · ' + S.f.cat + ' · wager ' + money(S.f.wag[q] || 0), S.f.a); e.final = true; } gameOver(); break;
+    case 'again': for (const q of S.order) S.scores[q] = 0; S.log = []; S.round = 1; S.gameUsed = new Set(); S.f = null; showPre(); break;
     case 'lobby': closeOv(); S.phase = 'lobby'; S.round = 0; S.board = []; S.f = null; renderBoard(); renderPods(); renderLobby(); $('#lobby').hidden = false; pub(); break;
   }
 }

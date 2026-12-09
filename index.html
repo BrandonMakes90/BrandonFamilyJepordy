@@ -57,6 +57,15 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
 .ovpods .pods{margin:0}
 .ov:not(.on)~.ovpods{display:none}
 .setupmsg{max-width:640px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #ffffff22}
+.srow .n{font:700 20px Oswald,sans-serif;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .s{font:700 24px Oswald,sans-serif;min-width:5em;text-align:right}.srow .s.neg{color:var(--red)}
+.srow button{min-width:56px;font-size:20px}
+.amt{display:flex;gap:10px;align-items:center;margin:4px 0 8px;font-weight:600}.amt input{width:130px}
+.log{max-height:38vh;overflow:auto;margin:6px 0 14px}
+.lrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #ffffff22}
+.lrow .t{font-size:15px}.lrow .t b{color:var(--gold)}.lrow small{color:var(--mute)}
+.card h3{font:700 20px Oswald,sans-serif;color:var(--gold);margin:16px 0 4px;text-transform:uppercase}
 .setupmsg code{background:#00052e;padding:2px 6px;border-radius:6px}
 </style>
 </head>
@@ -66,6 +75,7 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
   <div class="rnd" id="rnd">Lobby</div>
   <div class="sp"></div>
   <div class="joinpill" id="joinpill" hidden>Join on your phone · code <b id="codeTop"></b></div>
+  <button class="ghost" id="scoresBtn" type="button">Scores</button>
   <button class="ghost" id="lobbyBtn" type="button">Lobby / players</button>
 </div>
 <main>
@@ -113,6 +123,18 @@ main{padding:0 max(3vw,14px) 28px;max-width:1400px;margin:0 auto}
       <button class="gold" type="button" id="preGo">Start round</button>
       <button class="ghost" type="button" id="preShuf">Shuffle all six</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="scorePanel" hidden>
+  <div class="card" style="width:min(760px,100%)">
+    <h2>Scores</h2>
+    <p>Flip any ruling below, or add or take away points by hand. The game pauses while this is open.</p>
+    <div class="amt">Amount $<input id="adjAmt" type="number" min="0" step="100" value="200" aria-label="Adjustment amount"></div>
+    <div id="srows"></div>
+    <h3>Recent rulings</h3>
+    <div class="log" id="slog"></div>
+    <button class="gold" type="button" id="scoresDone">Done</button>
   </div>
 </div>
 
