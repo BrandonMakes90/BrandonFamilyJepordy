@@ -82,6 +82,7 @@ label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
     <div class="heard" id="micHeard"></div>
     <ul id="micLog"></ul>
     <div id="micTips" class="tips"></div>
+    <details style="margin-top:10px"><summary class="sub" style="text-align:left;cursor:pointer">Recent mic activity</summary><pre id="recLog" style="white-space:pre-wrap;font-size:12px;color:var(--mute);margin:6px 0 0"></pre></details>
   </div>
 
   <div class="foot" id="foot">Tip: allow the microphone when asked so you can answer by voice. If the TV can't talk, turn on Narrator on one phone.</div>
@@ -124,7 +125,7 @@ async function join(auto) {
 }
 function primeMic() { // ask for mic permission early, from the Join tap
   if (!SR) { $('#foot').textContent = 'Voice answers aren\'t supported in this browser. You can type answers instead.'; return; }
-  try { const r = new SR(); r.lang = 'en-US'; r.onerror = () => {}; r.onend = () => {}; r.start(); setTimeout(() => { try { r.abort(); } catch (e) {} }, 400); } catch (e) {}
+  rearm();
 }
 function listen() {
   unsub.forEach(u => u()); unsub = [];
@@ -140,27 +141,72 @@ const send = (type, data = {}) => push(ref(db, `rooms/${code}/events`), {pid, ty
 const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
 // ---------- speech ----------
-function startRec(purpose) {
-  stopRec(true); recText = ''; recFor = purpose; if (!SR) { render(); return false; }
-  try {
-    const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-    let fin = '';
-    r.onresult = ev => { let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; } recText = (fin + ' ' + interim).trim(); showHeard(); pushLive(); };
-    r.onerror = () => {};
-    r.onend = () => { if (rec !== r) return; rec = null; const text = recText.trim(); const p = recFor; recFor = null; finishSpeech(p, text); };
-    rec = r; r.start(); showHeard(); return true;
-  } catch (e) { rec = null; return false; }
+// One reusable recognizer. Phones allow only one listening session at a time, so a new session waits until the
+// previous one has fully ended, and after every session the mic is briefly re-opened to keep it from going stale.
+let recObj = null, recState = 'idle', recPending = null, recAborting = false, recErr = null, recSince = 0, recLog = [];
+function rlog(m) { recLog.push(new Date().toLocaleTimeString() + '  ' + m); if (recLog.length > 20) recLog.shift(); const el = $('#recLog'); if (el) el.textContent = recLog.slice().reverse().join('\n'); }
+function getRec() {
+  if (recObj) return recObj;
+  const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  let fin = '';
+  r.onstart = () => { fin = ''; recState = 'active'; rlog('listening'); showHeard(); };
+  r.onresult = ev => { if (recAborting) return; let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else interim += t; } recText = (fin + ' ' + interim).trim(); showHeard(); pushLive(); if (recFor === 'test') { const h = $('#micHeard'); if (h) h.textContent = '“' + recText + '”'; } };
+  r.onerror = ev => { recErr = ev.error || 'error'; rlog('error: ' + recErr); };
+  r.onend = () => {
+    rlog('ended'); const p = recFor, text = recText.trim(), aborted = recAborting, err = recErr;
+    recState = 'idle'; rec = null; recAborting = false; recFor = null;
+    if (recPending) { const next = recPending; recPending = null; beginRec(next); return; }
+    if (!aborted) finishSpeech(p, text, err);
+    rearm();
+  };
+  recObj = r; return r;
 }
-function stopRec(silent) { if (rec) { const r = rec; if (silent) { rec = null; recFor = null; try { r.abort(); } catch (e) {} } else { try { r.stop(); } catch (e) {} } } }
+function beginRec(purpose) {
+  recFor = purpose; recText = ''; recErr = null; recState = 'starting'; recSince = Date.now(); micNote = '';
+  try { rec = getRec(); rec.start(); rlog('start (' + purpose + ')'); }
+  catch (e) {
+    rlog('start failed: ' + e.name + ', retrying with a fresh recognizer');
+    recObj = null;
+    try { rec = getRec(); rec.start(); }
+    catch (e2) { rlog('start failed again: ' + e2.name); rec = null; recState = 'idle'; recErr = 'start-failed'; recFor = null; rearm(); render(); }
+  }
+  showHeard();
+}
+function startRec(purpose) {
+  if (!SR) { render(); return false; }
+  // a session that never reported back is stuck: throw it away
+  if (recState !== 'idle' && Date.now() - recSince > 12000) { rlog('stuck session reset'); try { recObj && recObj.abort(); } catch (e) {} recObj = null; recState = 'idle'; rec = null; recAborting = false; }
+  if (recState === 'idle') { beginRec(purpose); return true; }
+  recPending = purpose; recFor = purpose; recText = ''; // start as soon as the old session has ended
+  if (!recAborting) { recAborting = true; try { recObj.abort(); } catch (e) {} rlog('waiting for previous session to end'); }
+  return true;
+}
+function stopRec(silent) {
+  if (recPending && silent) recPending = null;
+  if (!rec || recState === 'idle') return;
+  if (silent) { recAborting = true; recFor = null; rlog('cancelled'); try { rec.abort(); } catch (e) {} }
+  else { try { rec.stop(); } catch (e) {} }
+}
+let rearming = false;
+async function rearm() { // briefly open and close the microphone so the next session starts cleanly
+  if (rearming || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; rearming = true;
+  try { const s = await navigator.mediaDevices.getUserMedia({audio: true}); s.getTracks().forEach(t => t.stop()); rlog('mic reset'); }
+  catch (e) { rlog('mic reset failed: ' + e.name); }
+  rearming = false;
+}
 function pushLive() { const now = Date.now(); if (recFor !== 'answer' || now - liveT < 200) return; liveT = now; set(ref(db, `rooms/${code}/live/${pid}`), recText).catch(() => {}); }
-function finishSpeech(purpose, text) {
+const ERRS = {'no-speech': 'Didn\'t catch that. Tap the mic and try again.', 'audio-capture': 'The mic hiccupped. Tap the mic to try again.', 'not-allowed': 'Microphone is blocked. Open Test microphone below.', 'service-not-allowed': 'Voice-to-text is off on this phone. Open Test microphone below.', 'network': 'Voice-to-text lost its connection. Tap the mic to try again.', 'start-failed': 'The mic didn\'t start. Tap the mic to try again.'};
+let micNote = '';
+function finishSpeech(purpose, text, err) {
+  if (purpose === 'test') { const h = $('#micHeard'); if (h) h.textContent = ''; if (text) micLog(true, 'Voice-to-text works! It heard: ' + text); else micLog(false, ERRS[err] || ('No words came through' + (err ? ' (' + err + ')' : '') + '.')); return; }
+  micNote = !text && err && err !== 'aborted' ? (ERRS[err] || 'The mic stopped (' + err + '). Tap the mic to try again.') : '';
   if (!text) { showHeard(); render(); return; }
   if (purpose === 'answer') { set(ref(db, `rooms/${code}/live/${pid}`), text).catch(() => {}); if (st && st.phase === 'answer' && st.answerer === pid) { sent.answer = st.seq; send('answer', {text}); } }
   else if (purpose === 'final') { sent.final = true; send('answer', {text}); }
   else if (purpose === 'pick') send('pick', {text});
   render();
 }
-function showHeard() { const h = $('#heard'); if (h) h.innerHTML = (rec ? '<span class="mic"></span>' : '') + (recText ? '“' + esc(recText) + '”' : (rec ? 'Listening…' : '')); }
+function showHeard() { const h = $('#heard'); if (!h) return; const on = rec && recState !== 'idle' && !recAborting; h.innerHTML = (on ? '<span class="mic"></span>' : '') + (recText ? '“' + esc(recText) + '”' : (on ? 'Listening…' : (micNote ? '<span style="color:var(--gold)">' + esc(micNote) + '</span>' : ''))); }
 const typed = (ph, btn) => `<div class="row"><input id="typed" placeholder="${ph}" autocomplete="off" enterkeyhint="send"><button class="gold" type="button" data-act="${btn}">Send</button></div>`;
 
 // ---------- render ----------
@@ -295,14 +341,8 @@ async function micStep1() {
 }
 function micStep2() {
   if (!SR) { micLog(false, 'This browser doesn\'t support voice-to-text.'); showTips(); return; }
-  stopRec(true); let heard = '';
-  try {
-    const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = false;
-    r.onresult = ev => { heard = Array.from(ev.results).map(x => x[0].transcript).join(' '); $('#micHeard').textContent = '“' + heard + '”'; };
-    r.onerror = ev => { const m = {'not-allowed': 'Voice-to-text permission is blocked.', 'service-not-allowed': 'Voice-to-text is turned off on this phone.', 'no-speech': 'Didn\'t hear any speech. Try again and talk right away.', 'audio-capture': 'Voice-to-text couldn\'t get the microphone.', 'network': 'Voice-to-text needs an internet connection.', 'aborted': 'Stopped early.'}; micLog(false, m[ev.error] || ('Voice-to-text error: ' + ev.error)); if (ev.error !== 'no-speech' && ev.error !== 'aborted') showTips(); };
-    r.onend = () => { if (heard) micLog(true, 'Voice-to-text works! It heard: ' + heard); $('#micHeard').textContent = ''; };
-    $('#micHeard').textContent = 'Listening… say "Hello Texas"'; r.start(); setTimeout(() => { try { r.stop(); } catch (e) {} }, 6000);
-  } catch (e) { micLog(false, 'Couldn\'t start voice-to-text: ' + e.message); showTips(); }
+  $('#micHeard').textContent = 'Listening… say "Hello Texas"'; startRec('test');
+  setTimeout(() => { if (recFor === 'test') stopRec(false); }, 6000);
 }
 $('#tools').addEventListener('click', e => {
   const b = e.target.closest('[data-tool]'); if (!b) return; const t = b.dataset.tool;
