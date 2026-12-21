@@ -57,7 +57,7 @@ The TV remembers about the last 2,500 clues it has shown and avoids repeating th
 |---|---|
 | `index.html`, `host.js` | The big-screen host |
 | `play.html` | The phone controller |
-| `questions.js`, `questions-more.js`, `questions-xmas.js` | The question library: 151 categories (9 of them 18+), 3,235 clues, 60 final clues. New in the Christmas pack: Gun Knowledge, Everything Costco, Country Music |
+| `questions.js`, `questions-more.js`, `questions-xmas.js` | The question library: 152 categories (9 of them 18+), 3,260 clues, 60 final clues. New in the Christmas pack: Gun Knowledge, Everything Costco, Country Music, Do You Even Ride? |
 | `style.css` | Shared look |
 | `firebase-config.js` | Your Firebase connection settings |
 | `database.rules.json` | The database rules to paste into Firebase |

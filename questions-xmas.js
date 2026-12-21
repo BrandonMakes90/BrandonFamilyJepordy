@@ -1,5 +1,5 @@
 // Clue Board question library, Christmas 2026 pack (loaded after questions-more.js)
-// New: Gun Knowledge, Everything Costco, Country Music, plus 5 more clues for every 15-clue category.
+// New: Gun Knowledge, Everything Costco, Country Music, Do You Even Ride?, plus 5 more clues for every 15-clue category.
 (function () {
 const MORE = {}, NEWCATS = [], X = {adult: true};
 NEWCATS.push(
@@ -312,6 +312,36 @@ FINALS.push(
 ["Words","The only US state name that is a single syllable","Maine"],
 ["Food","This fruit's name comes from the Nahuatl word 'ahuacatl'","Avocado"],
 ["Inventions","This Scottish inventor demonstrated the first working television in 1926","John Logie Baird",["baird","logie baird"]]
+);
+
+NEWCATS.push(
+["Do You Even Ride?", [
+["A baby horse","Foal",["colt","filly"]],
+["The seat strapped to a horse's back","Saddle"],
+["The first leg of horse racing's US Triple Crown","Kentucky Derby",["the derby","derby"]],
+["The headgear that holds the bit and reins","Bridle"],
+["The desert breed behind the Thoroughbred, known for its dished face","Arabian",["arab"]],
+["An adult female horse","Mare"],
+["A horse's fastest gait","Gallop"],
+["Walk, trot, canter and gallop are all these","Gaits",["gait"]],
+["The Olympic event often called 'horse ballet'","Dressage"],
+["Alexander the Great's famous horse","Bucephalus"],
+["Horse height is measured in these four-inch units","Hands",["hand"]],
+["A male horse that's been castrated","Gelding"],
+["You can estimate a horse's age by looking at these","Teeth"],
+["The white Lipizzaners perform at the Spanish Riding School in this city","Vienna"],
+["The only truly wild horse never domesticated, from the Mongolian steppe","Przewalski's horse",["przewalski","przewalskis horse","takhi"]],
+["The U-shaped metal piece nailed to a hoof","Horseshoe",["shoe","horse shoe"]],
+["The Louisville track where the Kentucky Derby is run","Churchill Downs"],
+["The 1973 Triple Crown winner who took the Belmont by 31 lengths","Secretariat"],
+["The ridge between the shoulder blades where a horse's height is measured","Withers"],
+["The undefeated 2018 Triple Crown winner","Justify"],
+["The sound a horse makes","Neigh",["whinny","nicker"]],
+["The rodeo event where riders race in a cloverleaf around three barrels","Barrel racing"],
+["The spotted breed developed by the Nez Perce people","Appaloosa"],
+["A golden coat with a white mane and tail","Palomino"],
+["Napoleon's famous grey stallion, captured at Waterloo","Marengo"]
+]]
 );
 
 for (const c of CATS) if (MORE[c[0]]) c[1].push(...MORE[c[0]]);
