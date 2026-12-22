@@ -45,6 +45,17 @@ A Wavelength-style guessing game at `/meld/` (jep.brandonwait.com/meld). Each tu
 - Tap a name in the lobby to move them between teams, or use **Shuffle teams**.
 - Files: `meld/index.html`, `meld/host.js`, `meld/play.html`, `meld/cards.js`, `meld/dial.js`.
 
+## Fishbowl
+
+A team word game at `/fish/` (jep.brandonwait.com/fish). Everyone secretly writes 3 to 6 slips on their phone: people, characters, places or things. Then Team Nice and Team Naughty take turns racing the clock. The clue-giver's phone shows one slip at a time, and they tap **Got it** each time their team guesses it.
+
+- **Rounds:** the same slips go back in the bowl each round. 1. Describe it (anything but the words). 2. One word only. 3. Act it out. You can also add a Sounds only round.
+- When the bowl empties mid-turn, the round ends and that clue-giver keeps their leftover seconds to start the next round.
+- **Lobby options:** slips each, turn length (30 to 90 seconds), skips on or off, and extra slips from the built-in idea list of 180. Each phone also has an **Idea** button for anyone who's stuck.
+- The clue-giver can skip, pause and undo a mistaken tap. On the TV, Space pauses and the right arrow moves on.
+- At least 2 players per team. **Replay these slips** at the end plays again with the same bowl.
+- Files: `fish/index.html`, `fish/host.js`, `fish/play.html`, `fish/ideas.js`.
+
 ## Difficulty and repeats
 
 Every category has clues at five levels, from easiest to hardest. **Medium** puts one of each level on the board, from $200 to $1000. **Easy** fills the board with the easier levels and **Hard** with the harder ones; the dollar values stay the same.
