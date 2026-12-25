@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a3340">
+<title>Fishbowl · Phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>
+:root{--bg:#041c24;--tile:#0a3340;--tile2:#0f4c5c;--gold:#ffcc3d;--fish:#ff8a3d;--mute:#a9e3ee}
+body{background:radial-gradient(900px 500px at 50% -10%,#0f4c5c 0%,var(--bg) 62%);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:520px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:12px;min-height:100dvh}
+.head{display:flex;align-items:center;gap:10px}.head .brand{font-size:22px;color:var(--fish)}.head .sp{flex:1}
+.me{text-align:right;line-height:1.1}.me .nm{font:700 15px Oswald,sans-serif;text-transform:uppercase}.me .sc{font:700 24px Oswald,sans-serif;color:var(--gold)}
+.card{background:linear-gradient(180deg,#0f4c5c,#062731)}
+label.f{display:grid;gap:4px;font-weight:600;font-size:14px;margin-bottom:12px}
+.status{font:700 clamp(22px,6vw,30px)/1.15 Oswald,sans-serif;text-align:center;text-transform:uppercase;text-wrap:balance}
+.sub{color:var(--mute);text-align:center;min-height:1.4em}
+.big{width:100%;min-height:60px;font-size:20px;border-radius:14px}
+.team{text-align:center;font:700 18px Oswald,sans-serif;text-transform:uppercase}.team.A{color:var(--green)}.team.B{color:var(--red)}
+.slip{background:#fffbe9;color:#1d1a10;border-radius:16px;padding:26px 16px;text-align:center;font:700 clamp(30px,9vw,46px)/1.1 Oswald,sans-serif;text-transform:uppercase;box-shadow:0 10px 30px #0008;transform:rotate(-1deg);overflow-wrap:anywhere;min-height:2.6em;display:grid;place-items:center}
+.got{min-height:120px;font:700 34px Oswald,sans-serif;background:var(--green);color:#03240f;border:0;border-radius:18px;width:100%}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.clock{font:700 64px/1 Oswald,sans-serif;text-align:center;font-variant-numeric:tabular-nums}.clock.low{color:var(--red)}
+.rule{background:#00000035;border-radius:12px;padding:10px 12px;text-align:center;font-weight:600}
+.rule b{display:block;font:700 18px Oswald,sans-serif;text-transform:uppercase;color:var(--gold)}
+.wrow{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px}
+.wrow input{min-width:0}
+.wrow button{padding:0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chips span{background:#00000040;border:2px solid #ffffff33;border-radius:999px;padding:4px 10px;font:700 15px Oswald,sans-serif;text-transform:uppercase}
+.foot{margin-top:auto;color:var(--mute);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><div class="brand">🐟 FISHBOWL</div><div class="sp"></div><div class="me" id="me" hidden><div class="nm" id="myName"></div><div class="sc" id="myScore">0</div></div></div>
+
+  <form class="card" id="joinForm">
+    <h2>Join the game</h2>
+    <p>Enter the room code shown on the TV and your name.</p>
+    <label class="f">Room code<input id="roomIn" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-weight:700"></label>
+    <label class="f">Your name<input id="nameIn" maxlength="18" autocomplete="nickname"></label>
+    <button class="gold big" type="submit">Join</button>
+    <p class="sub" id="joinMsg" style="margin-top:10px"></p>
+  </form>
+
+  <section id="game" hidden style="display:flex;flex-direction:column;gap:12px">
+    <div class="team" id="myTeam"></div>
+    <div class="status" id="status">You're in!</div>
+    <div class="sub" id="sub"></div>
+    <div id="area" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+  <div class="foot">Describe it, then one word, then act it out. Same slips every round.</div>
+</div>
+
+<script src="ideas.js"></script>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, set, push, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+let firebaseConfig = null;
+try { ({ firebaseConfig } = await import('../firebase-config.js')); } catch (e) { firebaseConfig = null; }
+
+const IDEAS = window.FISH_IDEAS || [], TEAM = {A: 'Team Nice', B: 'Team Naughty'};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db = null, code = '', pid = '', myName = '', st = null, secret = null, unsub = [];
+let viewKey = '', recvAt = 0, editing = false, mySlips = null, lastTap = 0;
+
+const qs = new URLSearchParams(location.search);
+try { $('#nameIn').value = localStorage.getItem('clueboard-name') || ''; } catch (e) {}
+$('#roomIn').value = (qs.get('room') || '').toUpperCase();
+if (!firebaseConfig) $('#joinMsg').textContent = 'The host hasn\'t finished setting up yet.';
+else db = getDatabase(initializeApp(firebaseConfig));
+
+$('#joinForm').addEventListener('submit', e => { e.preventDefault(); join(); });
+async function join() {
+  if (!db) return;
+  code = $('#roomIn').value.trim().toUpperCase(); myName = $('#nameIn').value.trim().slice(0, 18);
+  if (code.length !== 4 || !myName) { $('#joinMsg').textContent = 'Enter the 4-letter room code and your name.'; return; }
+  try { localStorage.setItem('clueboard-name', myName); pid = localStorage.getItem('fish-pid-' + code) || ''; } catch (e) {}
+  if (!pid) { pid = 'f' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('fish-pid-' + code, pid); } catch (e) {} }
+  try { await set(ref(db, `rooms/${code}/players/${pid}`), {name: myName, joined: serverTimestamp()}); }
+  catch (err) { $('#joinMsg').textContent = 'Couldn\'t join: ' + err.message; return; }
+  history.replaceState(null, '', '?room=' + code);
+  $('#joinForm').hidden = true; $('#game').hidden = false; $('#me').hidden = false; $('#myName').textContent = myName;
+  unsub.forEach(u => u()); unsub = [];
+  unsub.push(onValue(ref(db, `rooms/${code}/state`), s => { st = s.val(); recvAt = Date.now(); render(); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/secret`), s => { secret = s.val(); render(true); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/slips/${pid}`), s => { const v = s.val(); mySlips = v ? (Array.isArray(v) ? v : Object.values(v)) : null; if (st && st.phase === 'write') render(true); }));
+  unsub.push(onValue(ref(db, `rooms/${code}/players/${pid}`), s => { if (!s.exists()) { $('#game').hidden = true; $('#joinForm').hidden = false; $('#joinMsg').textContent = 'You were removed from the room. Join again to rejoin.'; } }));
+}
+const send = (type, data = {}) => push(ref(db, `rooms/${code}/events`), {pid, type, t: serverTimestamp(), ...data}).catch(() => {});
+const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const myTeam = () => st && st.teams ? ((st.teams.A || []).includes(pid) ? 'A' : (st.teams.B || []).includes(pid) ? 'B' : null) : null;
+const nm = p => (st && st.names && st.names[p]) || 'Someone';
+const left = () => !st ? 0 : st.paused ? st.remain : Math.max(0, st.remain - (Date.now() - recvAt));
+const ruleBox = () => st.round ? `<div class="rule"><b>Round ${st.round.idx + 1}: ${esc(st.round.name)}</b>${esc(st.round.rule)}</div>` : '';
+const draftKey = () => 'fish-draft-' + code;
+function S(a, b) { $('#status').textContent = a; $('#sub').textContent = b || ''; }
+
+function render(force) {
+  const A = $('#area');
+  if (!st) { S('Waiting for the host…', 'Room ' + code); A.innerHTML = ''; return; }
+  const t = myTeam();
+  $('#myTeam').textContent = t ? `You're on ${TEAM[t]}` : ''; $('#myTeam').className = 'team ' + (t || '');
+  if (t && st.teamScore) $('#myScore').textContent = st.teamScore[t] || 0;
+  const ph = st.phase, giver = st.giver === pid, sec = secret && secret.pid === pid ? secret : null;
+  const key = [ph, st.giver, st.round && st.round.idx, sec && sec.id, editing, (st.got || []).length, st.paused, ph === 'write' && mySlips && mySlips.length >= st.per && !editing ? JSON.stringify(st.written) : (ph === 'write' ? 'form' : '')].join('/');
+  if (ph === 'write' && key !== viewKey && !force && $('#wForm') && viewKey.endsWith('/form')) return; // don't wipe a slip mid-typing
+  if (key === viewKey && !force) return; viewKey = key;
+
+  if (ph === 'lobby') {
+    const ok = st.teams && (st.teams.A || []).length >= 2 && (st.teams.B || []).length >= 2;
+    S('You\'re in!', 'Waiting for everyone to join.');
+    A.innerHTML = ok ? `<button class="ghost big" type="button" data-act="next">Everyone's here: start</button>` : '';
+  }
+  else if (ph === 'write') {
+    const done = mySlips && mySlips.length >= st.per;
+    if (done && !editing) {
+      const waiting = Object.keys(st.names || {}).filter(p => ((st.written || {})[p] || 0) < st.per).map(nm);
+      S('Your slips are in the bowl', waiting.length ? `Waiting for ${waiting.join(', ')}` : 'Everyone\'s done!');
+      A.innerHTML = `<div class="chips">${mySlips.map(x => `<span>${esc(x)}</span>`).join('')}</div><button class="ghost big" type="button" data-act="edit">Change my slips</button>${waiting.length ? '' : '<button class="gold big" type="button" data-act="next">Start playing</button>'}`;
+    } else {
+      let draft = []; try { draft = JSON.parse(localStorage.getItem(draftKey()) || '[]'); } catch (e) {}
+      if (mySlips) draft = mySlips.slice();
+      S(`Write ${st.per} slips`, 'People, characters, places or things. Keep them secret, and pick ones you could act out!');
+      A.innerHTML = `<form id="wForm">${Array.from({length: st.per}, (_, i) => `<div class="wrow"><input maxlength="60" data-slip="${i}" placeholder="Slip ${i + 1}" value="${esc(draft[i] || '')}" autocomplete="off" autocapitalize="words" enterkeyhint="next"><button class="ghost" type="button" data-idea="${i}">🎲 Idea</button></div>`).join('')}<button class="gold big" type="submit">Drop them in the bowl</button></form>`;
+    }
+  }
+  else if (ph === 'ready') {
+    const carry = st.carry && st.carry.pid === pid;
+    if (giver) { S('You\'re up!', `Your team guesses. ${carry ? `You keep the ${Math.ceil(st.carry.ms / 1000)} seconds left over.` : `${Math.round(st.dur / 1000)} seconds.`}`); A.innerHTML = `${ruleBox()}<button class="gold big" style="min-height:100px;font-size:28px" type="button" data-act="go">Start my turn</button><div class="sub">Slips show up here. Tap Got it each time your team says it.</div>`; }
+    else if (t === st.turnTeam) { S('Get ready to guess!', `${nm(st.giver)} is giving the clues.`); A.innerHTML = ruleBox(); }
+    else { S(`${TEAM[st.turnTeam]} is up`, `${nm(st.giver)} gives the clues. Keep them honest!`); A.innerHTML = ruleBox(); }
+  }
+  else if (ph === 'turn') {
+    if (giver) {
+      S(st.paused ? 'Paused' : 'Go go go!', st.round ? `${st.round.name}: ${st.round.rule}` : '');
+      A.innerHTML = `<div class="clock" id="clock"></div><div class="slip">${sec ? esc(sec.text) : '…'}</div>
+        <button class="got" type="button" data-act="got" ${sec && !st.paused ? '' : 'disabled'}>✓ Got it!</button>
+        <div class="row2">${st.allowSkip ? `<button class="ghost big" type="button" data-act="skip" ${sec && !st.paused && st.bowlLeft > 1 ? '' : 'disabled'}>Skip</button>` : '<span></span>'}<button class="ghost big" type="button" data-act="pause">${st.paused ? 'Resume' : 'Pause'}</button></div>
+        <div class="sub">Got this turn: ${(st.got || []).length}${(st.got || []).length ? ' · <a href="#" data-act="undo" style="color:var(--mute)">Undo last</a>' : ''}</div>`;
+    } else if (t === st.turnTeam) { S('Guess out loud!', `${nm(st.giver)} is giving clues.`); A.innerHTML = `<div class="clock" id="clock"></div>${ruleBox()}<div class="sub">Got so far: ${(st.got || []).length}</div>`; }
+    else { S(`${TEAM[st.turnTeam]} is guessing`, `Watch ${nm(st.giver)} for cheating!`); A.innerHTML = `<div class="clock" id="clock"></div>${ruleBox()}`; }
+    tick();
+  }
+  else if (ph === 'turnEnd') {
+    const L = st.lastTurn || {got: []};
+    S('Time\'s up!', `${nm(L.giver)} got ${L.got.length}.`);
+    A.innerHTML = `<div class="chips">${L.got.map(x => `<span>${esc(x)}</span>`).join('')}</div>${L.giver === pid && L.got.length ? '<button class="ghost big" type="button" data-act="undo">Undo the last one</button>' : ''}<button class="gold big" type="button" data-act="next">Next turn</button>`;
+  }
+  else if (ph === 'roundEnd') {
+    const r = (st.roundScores || [])[st.round.idx] || {A: 0, B: 0};
+    S('The bowl is empty!', `Round ${st.round.idx + 1}: Nice ${r.A}, Naughty ${r.B}`);
+    A.innerHTML = `<button class="gold big" type="button" data-act="next">Start the next round</button>`;
+  }
+  else if (ph === 'over') {
+    const a = (st.teamScore || {}).A || 0, b = (st.teamScore || {}).B || 0, win = a === b ? null : a > b ? 'A' : 'B';
+    S(win ? (win === t ? 'Your team wins!' : `${TEAM[win]} wins`) : 'It\'s a tie!', `Nice ${a} · Naughty ${b}`);
+    A.innerHTML = st.mvp ? `<div class="sub">Best clue-giver: ${esc(st.mvp.name)} (${st.mvp.n} slips)</div>` : '';
+  }
+}
+function tick() {
+  const c = $('#clock'); if (!c || !st || st.phase !== 'turn') return;
+  const ms = left(); c.textContent = Math.ceil(ms / 1000); c.classList.toggle('low', ms <= 10000);
+}
+setInterval(tick, 250);
+
+$('#area').addEventListener('click', e => {
+  const b = e.target.closest('[data-act],[data-idea]'); if (!b || !st) return;
+  if (b.dataset.idea != null) {
+    const inp = $(`[data-slip="${b.dataset.idea}"]`); const used = new Set([...document.querySelectorAll('[data-slip]')].map(x => x.value.toLowerCase()));
+    const pool = IDEAS.filter(x => !used.has(x.toLowerCase())); if (inp && pool.length) { inp.value = pool[Math.floor(Math.random() * pool.length)]; saveDraft(); }
+    return;
+  }
+  e.preventDefault();
+  const a = b.dataset.act, now = Date.now();
+  if ((a === 'got' || a === 'skip') && now - lastTap < 450) return; // stop double taps counting twice
+  lastTap = now;
+  if ((a === 'got' || a === 'skip') && secret) { send(a, {id: secret.id}); vibrate(a === 'got' ? 40 : 20); b.disabled = true; setTimeout(() => render(true), 1500); }
+  else if (a === 'edit') { editing = true; render(true); }
+  else if (['go', 'pause', 'undo', 'next'].includes(a)) { send(a); vibrate(30); }
+});
+function saveDraft() { try { localStorage.setItem(draftKey(), JSON.stringify([...document.querySelectorAll('[data-slip]')].map(x => x.value))); } catch (e) {} }
+$('#area').addEventListener('input', e => { if (e.target.dataset.slip != null) saveDraft(); });
+$('#area').addEventListener('submit', async e => {
+  e.preventDefault();
+  const vals = [...document.querySelectorAll('[data-slip]')].map(x => x.value.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (vals.length < st.per) { const empty = [...document.querySelectorAll('[data-slip]')].find(x => !x.value.trim()); if (empty) empty.focus(); $('#sub').textContent = `Fill in all ${st.per} (tap 🎲 Idea if you're stuck).`; return; }
+  const lower = vals.map(v => v.toLowerCase()); if (new Set(lower).size < lower.length) { $('#sub').textContent = 'Two of your slips are the same. Change one.'; return; }
+  editing = false; await set(ref(db, `rooms/${code}/slips/${pid}`), vals).catch(() => {}); vibrate(60);
+});
+try { const r = $('#roomIn').value; if (db && r && $('#nameIn').value && localStorage.getItem('fish-pid-' + r)) join(); else if (r) $('#nameIn').focus(); } catch (e) {}
+</script>
+</body>
+</html>
