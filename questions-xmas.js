@@ -300,6 +300,39 @@ const FIX = {
 "R-Rated Movies":{0:["Leonardo DiCaprio plays a crooked stockbroker in this 2013 film","The Wolf of Wall Street",["wolf of wall street"]],3:["Al Pacino says 'Say hello to my little friend' in this film","Scarface"]}
 };
 for (const k in FIX) for (const L in FIX[k]) MORE[k][L] = FIX[k][L];
+// Harry Potter expansion: 30 more clues (6 per difficulty level)
+MORE["Harry Potter"].push(
+["Harry's aunt and uncle's last name","Dursley",["dursleys","the dursleys"]],
+["The village next to Hogwarts that students visit on weekends","Hogsmeade"],
+["The Hogsmeade sweet shop","Honeydukes"],
+["Objects that each hold a piece of Voldemort's soul","Horcruxes",["horcrux"]],
+["Dumbledore's pet phoenix","Fawkes"],
+["The name of Harry's school of witchcraft and wizardry","Hogwarts"],
+["The Slytherin bully with platinum-blond hair","Draco Malfoy",["draco","malfoy"]],
+["The wizard prison guarded by Dementors","Azkaban"],
+["Fred and George Weasley's joke shop","Weasleys' Wizard Wheezes",["weasleys wizard wheezes","wizard wheezes"]],
+["The grumpy house-elf who serves the Black family","Kreacher"],
+["The half-giant gamekeeper who tells Harry he's a wizard","Hagrid",["rubeus hagrid"]],
+["The number of books in the main Harry Potter series","7",["seven"]],
+["The levitation charm is 'Wingardium' this","Leviosa"],
+["The Deathly Hallows are the Elder Wand, the Resurrection Stone and this","Invisibility Cloak",["cloak of invisibility","the cloak"]],
+["Voldemort's giant snake","Nagini"],
+["Players fly on one of these in Quidditch","Broomstick",["broom","brooms","broomsticks"]],
+["The golden ball a Seeker tries to catch","Golden Snitch",["snitch","the snitch"]],
+["The Diagon Alley shop where Harry buys his wand","Ollivanders",["ollivander","ollivander's"]],
+["The mirror that shows your deepest desire, the Mirror of this","Erised",["mirror of erised"]],
+["The magazine published by Luna Lovegood's father","The Quibbler",["quibbler"]],
+["Harry's friend known as the brightest witch of her age","Hermione",["hermione granger"]],
+["The talking hat that places first-years in their houses","Sorting Hat",["the sorting hat"]],
+["Ron's pet rat, who turns out to be Peter Pettigrew","Scabbers"],
+["Gryffindor's ghost, Nearly Headless this","Nick",["nearly headless nick"]],
+["The spell that summons a Patronus","Expecto Patronum"],
+["The author of the Harry Potter books","J.K. Rowling",["jk rowling","rowling","j k rowling"]],
+["The Hogwarts house whose mascot is a badger","Hufflepuff"],
+["The spell that lights up the tip of a wand","Lumos"],
+["Hagrid's three-headed dog, guarding the Philosopher's Stone","Fluffy"],
+["Harry's wand has a core made of this, from Fawkes","Phoenix feather",["phoenix","a phoenix feather"]]
+);
 
 FINALS.push(
 ["Everything Costco","Costco's co-founder who refused to raise the $1.50 hot dog price","Jim Sinegal",["sinegal"]],
